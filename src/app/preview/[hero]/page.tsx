@@ -20,11 +20,12 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-export default function HeroPreview({ params }: { params: { hero: HeroKey } }) {
+export default async function HeroPreview({ params }: { params: Promise<{ hero: HeroKey }> }) {
+  const { hero } = await params;
   return (
     <>
-      <HomePage hero={params.hero} />
-      <HeroSwitcher current={params.hero} />
+      <HomePage hero={hero} />
+      <HeroSwitcher current={hero} />
     </>
   );
 }
