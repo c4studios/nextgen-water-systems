@@ -122,6 +122,12 @@ export function interiorWindows(p: number): [number, number, number] {
 export const coverLiftAt = (p: number) => ss(p, 0.045, 0.2);
 /** the service explode */
 export const serviceAt = (p: number) => ss(p, 0.875, 0.93) * (1 - ss(p, 0.945, 0.985));
+/** how far a bowl comes down as it unscrews, cm: to just above the base rail
+ *  (2.5 cm tube) it is then carried over */
+const SERVICE_DROP = 2.6;
+/** the high tier grounds the machine with a contact-shadow pass. The other two
+ *  have none, so they get the whole drawn ground (ground.ts). */
+const GROUND = TIER !== "high";
 
 const _dir = new THREE.Vector3();
 const _right = new THREE.Vector3();
@@ -372,18 +378,41 @@ function Rig({ progress, h, world, dof }: { progress: MutableRefObject<number>; 
       h.flow[k] = w;
       h.lit[k] = lit.current[k];
     }
-    // service: the bowls unscrew, come forward out of the frame and set down
-    // on the floor, and the cartridges hang from their heads
+    // service: the bowls unscrew, are carried forward out of the frame and
+    // set down on the floor, and the cartridges hang from their heads.
+    //
+    // The path, 3 Dec 2026. It used to drop each bowl 6 cm as it unscrewed
+    // (its foot hangs 5.2 cm off the floor) and leave it leaning back 10
+    // degrees with the heel of its foot 1.3 cm under the floor, a pose no
+    // bowl can stand in. Now it drops only as far as the top of the base rail
+    // while it unscrews, leans back in the hand as it is carried over that
+    // rail, and comes down upright once its foot is clear of it, to stand
+    // flat on its foot.
     const sv = serviceAt(p) * (1 - hm);
+    const unscrew = ss(sv, 0, 0.45);
+    const setDown = ss(sv, 0.3, 1);
+    // the lean is a carry, gone again by the time the bowl lands
+    const lean = Math.sin(Math.PI * setDown) * THREE.MathUtils.degToRad(8);
+    // leaning turns the bowl about the floor point under its axis, which
+    // lowers the heel of its foot by this much: lifted back out, so the lowest
+    // point of the bowl follows the height the path gives it
+    const heel = BOWL.bottom * (1 - Math.cos(lean)) + BOWL.footR * Math.sin(lean);
+    const lower = unscrew * SERVICE_DROP + ss(setDown, 0.5, 1) * (BOWL.bottom - SERVICE_DROP - 0.03);
     for (let k = 0; k < 3; k++) {
       const bowl = h.bowls[k];
       if (!bowl) continue;
-      const unscrew = ss(sv, 0, 0.45);
-      const setDown = ss(sv, 0.3, 1);
       bowl.rotation.y = unscrew * Math.PI * 1.5;
-      bowl.rotation.x = setDown * THREE.MathUtils.degToRad(-10);
-      bowl.position.set((k - 1) * 4 * setDown, -unscrew * 6 - setDown * (BOWL.bottom - 6 + 0.4), setDown * 27);
+      bowl.rotation.x = -lean;
+      bowl.position.set((k - 1) * 4 * setDown, heel - lower, setDown * 27);
     }
+    // the drawn ground (ground.ts), none of it in the hero, whose floor is
+    // white. The tiers with no contact pass get the pad under the frame and a
+    // spot under each bowl throughout. The high tier has its contact pass for
+    // those, and takes only the spots, as the bowls come down at servicing:
+    // that pass reaches a blur's width past a bowl's foot, and a bowl standing
+    // on a studio floor has a wider, softer shade round it than that.
+    h.ground = GROUND ? 1 - hm : 0;
+    h.spots = GROUND ? 1 - hm : setDown * 0.8;
 
     // ---- what changed, for the shadow map and for the next frame ----
     const sig = shadowSig.current;
@@ -544,8 +573,11 @@ function Precompile({ h, mats, size, onDone }: { h: MachineHandle; mats: ReturnT
     // the cartridge media are drawn in idle time and swapped into their stand-ins
     void loadMachineMedia(mats, size);
     // with the post chain the scene is only ever drawn into a target; without
-    // it the canvas gets the scene, and the water's transmission pass a target
-    void precompile(gl, scene, camera, Q.ao ? ["target"] : ["screen", "target"]).then(() => {
+    // it, only ever onto the canvas. (Until 3 Dec 2026 the tier without the
+    // chain built both sets, twice the programs it draws with, because the
+    // water was a transmissive shell and three drew the scene into a target
+    // for it. Nothing in the scene is transmissive now: water.ts.)
+    void precompile(gl, scene, camera, Q.ao ? ["target"] : ["screen"], () => live).then(() => {
       if (!live) return;
       h.warm = 3;
       onDone();
@@ -746,12 +778,19 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
       camera={{ position: [0, 44, 172], fov: 38, near: 4, far: 900 }}
       gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
       eventPrefix="client"
-      onCreated={({ gl, scene }) => configureStudio(gl, scene, TIER !== "low")}
+      onCreated={({ gl, scene }) => {
+        // three reads every program's logs back the first time it draws with
+        // it, a round trip to the GPU process for each of some fifty programs.
+        // The logs are for whoever is building the scene: on in development
+        // and under ?ngdiag, off for a visitor.
+        gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production" || new URLSearchParams(window.location.search).has("ngdiag");
+        configureStudio(gl, scene, TIER !== "low");
+      }}
       style={{ position: "absolute", inset: 0 }}
     >
       <Studio shadows={TIER !== "low"} reflect={Q.reflect} contact={TIER === "high"} soft={TIER === "high"} />
       <group ref={world} position={[0, 0, 0]}>
-        <Machine mats={mats} handle={h} covered pointer={pointer} />
+        <Machine mats={mats} handle={h} covered pointer={pointer} ground />
       </group>
       <Precompile h={h} mats={mats} size={TIER === "high" ? 1024 : 512} onDone={handleCompiled} />
       <Rig progress={progress} h={h} world={world} dof={dof} />

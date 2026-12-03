@@ -102,7 +102,10 @@ export function portGeometry(): THREE.BufferGeometry {
 
 /** a hex nut (or hex nipple body), axis along x */
 export function hexGeometry(r: number, len: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r, len, 6);
+  // six flats, each with its own normal: with the cylinder's shared normals a
+  // hex shades as a round bar with a hexagonal outline and no flat catches the light
+  const g = new THREE.CylinderGeometry(r, r, len, 6).toNonIndexed();
+  g.computeVertexNormals();
   g.rotateZ(Math.PI / 2);
   return g;
 }

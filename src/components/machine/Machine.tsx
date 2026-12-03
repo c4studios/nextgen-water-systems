@@ -19,12 +19,12 @@
  */
 import * as THREE from "three";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LOCKUP } from "./lockupPaths";
 import { makeStageLabel } from "./labels";
-import { BOWL, CARTRIDGE, COVER, COVER_Y, COVER_Z, FRAME, FRAME_TOP, GAUGE, HEAD, HOUSING_X, PIPE, POST_X, POST_Z, TUBE } from "./dims";
+import { BOWL, CARTRIDGE, COVER, COVER_Y, COVER_Z, FLOOR_Y, FRAME, FRAME_TOP, GAUGE, HEAD, HOUSING_X, PIPE, POST_X, POST_Z, TUBE } from "./dims";
 import {
   bowlGeometry,
   bowlRibsGeometry,
@@ -49,7 +49,9 @@ import {
   upstandGeometry,
   UPSTAND,
 } from "./geometry";
-import type { MachineMaterials } from "./materials";
+import { ownEnvMaterials, type MachineMaterials } from "./materials";
+import { BUBBLES, COLUMN_R, bubbleMaterial, bubbleSeeds, columnGeometry, makeWaterDrive, outerWaterGeometry, waterMaterial, wetBed, type BedKind, type Silt } from "./water";
+import { PAD_D, PAD_W, makeGroundPad, makeGroundSpot, spotFor } from "./ground";
 
 export type MachineHandle = {
   cover: THREE.Group | null;
@@ -73,6 +75,11 @@ export type MachineHandle = {
    *  water) is drawn once, unseen inside the closed machine, so its shaders
    *  compile at load and not in the middle of the scroll */
   warm: number;
+  /** how much of the drawn ground shows, 0..1 (ground.ts): the pad under the
+   *  frame, and the spot under each bowl. The stage sets both: none of either
+   *  in the hero, whose floor is white. */
+  ground: number;
+  spots: number;
 };
 
 export function createMachineHandle(): MachineHandle {
@@ -90,6 +97,8 @@ export function createMachineHandle(): MachineHandle {
     lit: [0, 0, 0],
     bowlMats: [],
     warm: 2,
+    ground: 1,
+    spots: 1,
   };
 }
 
@@ -110,7 +119,10 @@ function useGeometries() {
       head: headGeometry(),
       port: portGeometry(),
       hexPort: hexGeometry(2.25, 1.7),
-      hexGap: hexGeometry(1.95, HEAD.gap + 0.2),
+      // the brass nipple between two heads stands proud of the black port bosses
+      // it joins (r 2.05). At 1.95 it sat wholly inside them and never showed,
+      // and the "Brass connectors" callout pointed at black.
+      hexGap: hexGeometry(2.45, HEAD.gap + 0.2),
       button: new THREE.CylinderGeometry(HEAD.button.r, HEAD.button.r * 0.92, HEAD.button.h, 32),
       bolt: new THREE.CylinderGeometry(HEAD.bolt.r, HEAD.bolt.r, HEAD.bolt.h, 6),
       plate: plateGeometry(),
@@ -144,13 +156,10 @@ function useGeometries() {
         g.translate(0, 29, 0);
         return g;
       })(),
-      particle: new THREE.SphereGeometry(0.3, 10, 8),
-      waterBody: (() => {
-        // open-ended and no taller than the beds: a closed end showed through the cut as a white disc
-        const g = new THREE.CylinderGeometry(BOWL.r - BOWL.wall - 0.08, BOWL.r - BOWL.wall - 0.08, cartY1 - cartY0, 64, 1, true);
-        g.translate(0, (cartY0 + cartY1) / 2, 0);
-        return g;
-      })(),
+      bubble: new THREE.SphereGeometry(1, 14, 10),
+      // the water (water.ts): its section face outside the cartridge, and the column in the core
+      outerWater: outerWaterGeometry(),
+      column: columnGeometry(cartY0),
       cover: coverShellGeometry(),
       dial: makeDialTexture(),
     };
@@ -178,8 +187,25 @@ const STAGE_LAYERS = (m: MachineMaterials, i: number): [number, THREE.Material][
           [3.6, m.gac],
         ];
 
-/* what the water carries in, per stage: silt, a pale cloud, a milky trace */
-const DIRTY = ["#8c7456", "#aeb8bd", "#d4d8d2"];
+/** how each of those beds takes the water (water.ts): felt soaks, grains hold it between them */
+const STAGE_WET: BedKind[][] = [
+  ["fibre", "fibre", "fibre"],
+  ["plain", "metal", "grain"],
+  ["fibre", "grain", "grain"],
+];
+
+/* the water on its way in, per stage: a trace of silt, then two a shade off
+   clear. The water in the core is the same clear blue in all three. */
+const WATER_IN = ["#b9bcae", "#a9cdd9", "#b2ced5"];
+const WATER_OUT = "#8fd3ee";
+
+/* STAGE 1 IS THE SEDIMENT STAGE, and the copy beside it says so ("Sand, rust
+   and silt stop here"). What is drawn: the grit comes in with the water, a
+   speck here and there, and stays in the fibre, brown at the cartridge's outer
+   face and clean again by the middle of the second layer (water.ts, Silt). The
+   same grade is given to the two outer layers so it runs across their join. */
+const SILT: Silt = { from: 3.6, to: CARTRIDGE.r, amount: 0.85 };
+const SPECKS_IN = 0.2;
 
 type Pointer = {
   onCover?: (e: ThreeEvent<MouseEvent>) => void;
@@ -189,6 +215,8 @@ type Pointer = {
 
 function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: MachineMaterials; geos: Geos; h: MachineHandle; label: THREE.Texture | null; pointer?: Pointer }) {
   const x = HOUSING_X[i];
+  // this housing's water: how hard it runs and its own clock (water.ts)
+  const drive = useMemo(() => makeWaterDrive(), []);
   // every material the section wedge cuts is this housing's own copy
   const cutMats = useMemo(() => {
     const clone = (m: THREE.Material) => {
@@ -209,7 +237,6 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
       layers: STAGE_LAYERS(mats, i).map(([r, m]) => [r, clone(m)] as [number, THREE.Material]),
       cap: clone(mats.capPlain),
       core: clone(mats.core),
-      waterBody: clone(mats.waterBody),
       blue: clone(mats.capBlue),
       label: new THREE.MeshPhysicalMaterial({ map: label ?? undefined, color: label ? "#ffffff" : "#f0f0ee", roughness: 0.62, clearcoat: 0.25, clearcoatRoughness: 0.35, clippingPlanes: h.planes[i], clipIntersection: true, side: THREE.DoubleSide, transparent: true, opacity: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
     };
@@ -240,46 +267,55 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
     };
     const layers = STAGE_LAYERS(mats, i);
     const rCore = CARTRIDGE.coreR + 0.15;
-    const items: { geo: THREE.BufferGeometry; mat: THREE.Material }[] = [];
+    const rBore = CARTRIDGE.coreR - 0.18;
+    // `order` 0 is a solid face; the water's faces are clear and drawn after them
+    const items: { geo: THREE.BufferGeometry; mat: THREE.Material; order: number }[] = [];
     layers.forEach(([rOut, mat], k) => {
       const rIn = layers[k + 1]?.[0] ?? rCore;
       // each bed's face runs edge to edge with the next (a gap would show the
       // dark inside of the shell as a sliver); the u scale keeps the texel
-      // density of the cylinder the bed is drawn on
-      items.push({ geo: plane(rIn, rOut, geos.cartY0, geos.cartY1, (rOut - rIn) / (2 * Math.PI * rOut)), mat: unclip(mat) });
+      // density of the cylinder the bed is drawn on. Each is wet while the
+      // water runs (water.ts).
+      items.push({ geo: plane(rIn, rOut, geos.cartY0, geos.cartY1, (rOut - rIn) / (2 * Math.PI * rOut)), mat: wetBed(unclip(mat), drive, STAGE_WET[i][k], i === 0 && k < 2 ? SILT : undefined), order: 0 });
     });
-    const capMat = unclip(mats.capPlain);
-    items.push({ geo: plane(rCore, CARTRIDGE.r + 0.04, CARTRIDGE.bottom, geos.cartY0, 1), mat: capMat });
-    items.push({ geo: plane(rCore, CARTRIDGE.r + 0.04, geos.cartY1, geos.cartY1 + CARTRIDGE.capH, 1), mat: capMat });
-    items.push({ geo: plane(BOWL.r - BOWL.wall, BOWL.r, BOWL.bottom + BOWL.domeH + 0.3, BOWL.shoulder - 0.6, 1), mat: mats.wallCut });
+    const capMat = wetBed(unclip(mats.capPlain), drive, "plain");
+    // the bottom cap is closed across the core, as on the real cartridge: the
+    // water in the core has come through the beds, never up from the sump
+    items.push({ geo: plane(0, CARTRIDGE.r + 0.04, CARTRIDGE.bottom, geos.cartY0, 1), mat: capMat, order: 0 });
+    items.push({ geo: plane(rCore, CARTRIDGE.r + 0.04, geos.cartY1, geos.cartY1 + CARTRIDGE.capH, 1), mat: capMat, order: 0 });
+    // the core tube's own wall, between the water in it and the innermost bed
+    items.push({ geo: plane(rBore, rCore, geos.cartY0, geos.cartY1, 1), mat: capMat, order: 0 });
+    items.push({ geo: plane(BOWL.r - BOWL.wall, BOWL.r, BOWL.bottom + BOWL.domeH + 0.3, BOWL.shoulder - 0.6, 1), mat: mats.wallCut, order: 0 });
+    // THE WATER outside the cartridge, on its way in (water.ts)
+    items.push({ geo: geos.outerWater, mat: waterMaterial(drive, { dir: -1, tint: WATER_IN[i], alpha: [0.34, 0.34], glint: 0.1, ripple: [0.9, 2.6, 5.5, 0.5], specks: i === 0 ? SPECKS_IN : undefined }), order: 3 });
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mats, i, geos]);
+  }, [mats, i, geos, drive]);
+  // the column of filtered water standing in the core, on its way up (water.ts)
+  const columnMat = useMemo(() => waterMaterial(drive, { dir: 1, tint: WATER_OUT, alpha: [0.16, 0.62], round: COLUMN_R, glint: 0.14, ripple: [0.6, 3.2, 7.5, 0.55] }), [drive]);
+  useEffect(() => () => columnMat.dispose(), [columnMat]);
+  const column = useRef<THREE.Mesh>(null);
   const capA = useRef<THREE.Group>(null);
   const capB = useRef<THREE.Group>(null);
   const capTmp = useMemo(() => ({ q: new THREE.Quaternion(), e: new THREE.Euler() }), []);
 
-  // the water: particles on the real path
+  // the bubbles rising in that column (water.ts)
   const inst = useRef<THREE.InstancedMesh>(null);
-  const N = 150;
-  const seeds = useMemo(() => {
-    const s = [];
-    for (let k = 0; k < N; k++) s.push({ phase: (k / N + Math.random() * 0.02) % 1, ang: (Math.random() - 0.5) * 2.2, yIn: 11 + Math.random() * 36, rr: 0.15 + Math.random() * 0.7, speed: 0.85 + Math.random() * 0.3, size: 0.3 + Math.pow(Math.random(), 2.2) * 0.85 });
-    return s;
-  }, []);
-  const dirty = useMemo(() => new THREE.Color(DIRTY[i]), [i]);
-  const clean = useMemo(() => new THREE.Color("#2ea9df"), []);
-  // the drops' colours exist from the start: instance colour is a program
-  // parameter, and three only allocates it on the first setColorAt, so a
-  // program compiled before the first frame (MachineStage Precompile) would
-  // lack it and be rebuilt the first time the water runs
+  const seeds = useMemo(() => bubbleSeeds(101 + i * 37), [i]);
+  const bubbleMat = useMemo(() => bubbleMaterial(), []);
+  useEffect(() => () => bubbleMat.dispose(), [bubbleMat]);
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), []);
+  // until the water first runs every bubble is a point inside the core: the
+  // warm-up frames draw the mesh once (MachineStage Precompile), and a
+  // centimetre sphere at the housing's origin would show under the bowl
   useLayoutEffect(() => {
     const mesh = inst.current;
-    if (mesh && !mesh.instanceColor) mesh.setColorAt(0, dirty);
-  }, [dirty]);
-  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), c: new THREE.Color(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), []);
+    if (!mesh) return;
+    tmp.m.makeScale(0, 0, 0).setPosition(0, 30, 0);
+    for (let k = 0; k < BUBBLES; k++) mesh.setMatrixAt(k, tmp.m);
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [tmp]);
   const clock = useRef(0);
-  const waterRef = useRef<THREE.Mesh>(null);
   useFrame((state, dt) => {
     // the section faces follow the wedge
     const th = h.cut[i];
@@ -300,76 +336,40 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
         capB.current.rotation.y = -th - Math.PI / 2 - yaw;
       }
     }
-    const mesh = inst.current;
-    if (!mesh) return;
     const f = h.flow[i];
-    mesh.visible = f > 0.01 || warm;
-    const wb = waterRef.current;
-    if (wb) {
-      wb.visible = f > 0.01 || warm;
-      (wb.material as THREE.MeshPhysicalMaterial).opacity = 0.62 * f;
-    }
-    // the core glows while the water runs: the clean water, rising. A tint,
-    // not a lamp: at 1.6 the glow only ever read as white because the medium
-    // and high tiers clipped it; tone mapped, it showed as a neon tube
+    drive.uFlow.value = f;
+    // the core's own faint tint while the water runs. Not a lamp: at 1.6 the
+    // glow only ever read as white because the medium and high tiers clipped
+    // it; tone mapped, it showed as a neon tube. The water in it is now a
+    // column of its own (water.ts), so this is only the plastic behind it.
     const core = cutMats.core as THREE.MeshStandardMaterial;
-    if (core.emissive) core.emissiveIntensity = 0.5 * f;
-    if (!mesh.visible) return;
+    if (core.emissive) core.emissiveIntensity = 0.12 * f;
+    const mesh = inst.current;
+    if (mesh) mesh.visible = f > 0.01 || warm;
+    if (column.current) column.current.visible = f > 0.01 || warm;
+    if (f <= 0.01) return;
     // running water moves on its own clock: while it runs, the scene keeps
     // drawing even with the scroll at rest (the canvas draws on demand)
-    if (f > 0.01) state.invalidate();
-    clock.current += dt * 0.11 * f;
-    const R_OUT = BOWL.r - BOWL.wall - 0.35;
-    for (let k = 0; k < N; k++) {
+    state.invalidate();
+    clock.current += dt * f;
+    drive.uTime.value = clock.current;
+    if (!mesh) return;
+    // a bubble takes about four and a half seconds from the bottom cap to the head
+    const yB = geos.cartY0 + 0.3;
+    const yT = 50;
+    for (let k = 0; k < BUBBLES; k++) {
       const sd = seeds[k];
-      const t = (clock.current * sd.speed + sd.phase) % 1;
-      let px = 0;
-      let py = 0;
-      let pz = 0;
-      let cleanMix = 0;
-      if (t < 0.06) {
-        const u = t / 0.06;
-        px = -HEAD.bodyR + (R_OUT * Math.sin(sd.ang) + HEAD.bodyR) * u;
-        py = HEAD.port.y - (HEAD.port.y - 55) * u;
-        pz = R_OUT * Math.cos(sd.ang) * u;
-      } else if (t < 0.42) {
-        const u = (t - 0.06) / 0.36;
-        px = R_OUT * Math.sin(sd.ang);
-        pz = R_OUT * Math.cos(sd.ang);
-        py = 55 - (55 - sd.yIn) * u;
-      } else if (t < 0.58) {
-        const u = (t - 0.42) / 0.16;
-        const r = R_OUT - (R_OUT - sd.rr) * u;
-        px = r * Math.sin(sd.ang);
-        pz = r * Math.cos(sd.ang);
-        py = sd.yIn;
-        cleanMix = THREE.MathUtils.smoothstep(u, 0.35, 0.75);
-      } else if (t < 0.92) {
-        const u = (t - 0.58) / 0.34;
-        px = sd.rr * 0.9 * Math.sin(sd.ang);
-        pz = sd.rr * 0.9 * Math.cos(sd.ang);
-        py = sd.yIn + (56.5 - sd.yIn) * u;
-        cleanMix = 1;
-      } else {
-        const u = (t - 0.92) / 0.08;
-        px = sd.rr * 0.9 * Math.sin(sd.ang) + (HEAD.bodyR - sd.rr * 0.9 * Math.sin(sd.ang)) * u;
-        py = 56.5 + (HEAD.port.y - 56.5) * u;
-        pz = sd.rr * 0.9 * Math.cos(sd.ang) * (1 - u);
-        cleanMix = 1;
-      }
-      tmp.p.set(px, py, pz);
-      // no two drops alike: a spread of sizes, and a drop moving along the
-      // bowl or up the core draws out a little along its path
-      const sc = f * sd.size;
-      const vertical = (t > 0.06 && t < 0.42) || (t > 0.58 && t < 0.92);
-      tmp.s.set(sc, sc * (vertical ? 1.9 : 1), sc);
+      const t = (clock.current * 0.22 * sd.speed + sd.phase) % 1;
+      const a = sd.ang + Math.sin(clock.current * 2.4 + sd.wob) * 0.1;
+      const r = sd.rr * (COLUMN_R - sd.size - 0.02);
+      tmp.p.set(r * Math.sin(a), yB + (yT - yB) * t, r * Math.cos(a));
+      // it swells off the bottom cap in its first few centimetres
+      const sc = f * sd.size * THREE.MathUtils.smoothstep(t, 0, 0.05);
+      tmp.s.set(sc, sc, sc);
       tmp.m.compose(tmp.p, tmp.q, tmp.s);
       mesh.setMatrixAt(k, tmp.m);
-      tmp.c.copy(dirty).lerp(clean, cleanMix);
-      mesh.setColorAt(k, tmp.c);
     }
     mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   });
 
   const isOuterLeft = i === 0;
@@ -412,21 +412,20 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
         <mesh geometry={geos.capTop} material={cutMats.cap} castShadow />
         {i === 2 && <mesh geometry={geos.collarBlue} material={cutMats.blue} castShadow />}
         <mesh geometry={geos.core} material={cutMats.core} />
-        {/* the water: a translucent body filling the bowl around the cartridge,
-            only ever seen through the cut, and the particles on their path */}
-        <mesh geometry={geos.waterBody} material={cutMats.waterBody} ref={waterRef} visible={false} renderOrder={2} />
-        <instancedMesh ref={inst} args={[geos.particle, mats.water, N]} frustumCulled={false} visible={false} />
+        {/* the filtered water standing in the core, and the bubbles rising in it */}
+        <instancedMesh ref={inst} args={[geos.bubble, bubbleMat, BUBBLES]} frustumCulled={false} visible={false} />
+        <mesh ref={column} geometry={geos.column} material={columnMat} renderOrder={3} visible={false} />
       </group>
 
-      {/* the section faces, one set per side of the wedge */}
+      {/* the section faces, one set per side of the wedge: the solids, then the water over them */}
       <group ref={capA} visible={false}>
         {caps.map((c, k) => (
-          <mesh key={k} geometry={c.geo} material={c.mat} receiveShadow />
+          <mesh key={k} geometry={c.geo} material={c.mat} receiveShadow={c.order === 0} renderOrder={c.order} />
         ))}
       </group>
       <group ref={capB} visible={false}>
         {caps.map((c, k) => (
-          <mesh key={k} geometry={c.geo} material={c.mat} receiveShadow />
+          <mesh key={k} geometry={c.geo} material={c.mat} receiveShadow={c.order === 0} renderOrder={c.order} />
         ))}
       </group>
     </group>
@@ -594,7 +593,81 @@ function Cover({ mats, geos, h, pointer }: { mats: MachineMaterials; geos: Geos;
 }
 
 /* ---- the whole thing ---- */
-export function Machine({ mats, handle, covered = true, pointer }: { mats: MachineMaterials; handle: MachineHandle; covered?: boolean; pointer?: Pointer }) {
+/** Hands the scene's environment to the materials that reflect it at their own
+ *  strength (materials.ts, ownEnvMaterials). The environment is drawn once at
+ *  mount and again after a lost context comes back, so this follows it. */
+function OwnEnvironment({ mats }: { mats: MachineMaterials }) {
+  const scene = useThree((st) => st.scene);
+  const bound = useRef<THREE.Texture | null>(null);
+  useFrame(() => {
+    const env = scene.environment;
+    if (env === bound.current) return;
+    bound.current = env;
+    for (const m of ownEnvMaterials(mats)) {
+      m.envMap = env;
+      m.needsUpdate = true;
+    }
+  });
+  return null;
+}
+
+/* ---- the drawn ground, for the tiers with no contact-shadow pass (ground.ts) ---- */
+const GROUND_INK = "#0b0c0d";
+function Ground({ h }: { h: MachineHandle }) {
+  const tex = useMemo(() => ({ pad: makeGroundPad(), spot: makeGroundSpot() }), []);
+  const mats = useMemo(() => {
+    const mk = (alphaMap: THREE.Texture | null) => new THREE.MeshBasicMaterial({ color: GROUND_INK, alphaMap, transparent: true, opacity: 0, depthWrite: false });
+    return { pad: mk(tex.pad), spots: [0, 1, 2].map(() => mk(tex.spot)) };
+  }, [tex]);
+  useEffect(
+    () => () => {
+      tex.pad?.dispose();
+      tex.spot?.dispose();
+      mats.pad.dispose();
+      for (const m of mats.spots) m.dispose();
+    },
+    [tex, mats],
+  );
+  const pad = useRef<THREE.Mesh>(null);
+  const spots = useRef<(THREE.Mesh | null)[]>([null, null, null]);
+  useFrame(() => {
+    mats.pad.opacity = h.ground;
+    // a clear quad is still a draw call: hidden when it shows nothing
+    if (pad.current) pad.current.visible = h.ground > 0.004;
+    for (let i = 0; i < 3; i++) {
+      const mesh = spots.current[i];
+      const bowl = h.bowls[i];
+      if (!mesh || !bowl) continue;
+      mesh.visible = h.spots > 0.004;
+      if (!mesh.visible) continue;
+      // the bowl leans about the floor point under its axis (MachineStage, the
+      // service path): the lowest point of its foot, and where that foot is
+      const lean = Math.abs(bowl.rotation.x);
+      const height = Math.max(0, BOWL.bottom * Math.cos(lean) - BOWL.footR * Math.sin(lean) + bowl.position.y);
+      const { radius, shade } = spotFor(height);
+      mesh.position.set(HOUSING_X[i] + bowl.position.x, FLOOR_Y + 0.04, bowl.position.z - BOWL.bottom * Math.sin(lean));
+      mesh.scale.setScalar(radius * 2);
+      mats.spots[i].opacity = shade * h.spots;
+    }
+  });
+  // no canvas to draw them on (never in a browser): draw no ground at all,
+  // because a material with no alpha map would be a solid black slab
+  if (!tex.pad || !tex.spot) return null;
+  return (
+    <group>
+      <mesh ref={pad} rotation-x={-Math.PI / 2} position={[0, FLOOR_Y + 0.03, 0]} material={mats.pad} renderOrder={-4} visible={false}>
+        <planeGeometry args={[PAD_W, PAD_D]} />
+      </mesh>
+      {[0, 1, 2].map((i) => (
+        <mesh key={i} ref={(el) => { spots.current[i] = el; }} rotation-x={-Math.PI / 2} material={mats.spots[i]} renderOrder={-3} visible={false}>
+          <planeGeometry args={[1, 1]} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+export function Machine({ mats, handle, covered = true, pointer, ground = false }: { mats: MachineMaterials; handle: MachineHandle; covered?: boolean; pointer?: Pointer; ground?: boolean }) {
   const geos = useGeometries();
   const labels = useMemo(() => [0, 1, 2].map((k) => makeStageLabel(k)), []);
   useEffect(() => {
@@ -638,6 +711,8 @@ export function Machine({ mats, handle, covered = true, pointer }: { mats: Machi
 
   return (
     <group>
+      <OwnEnvironment mats={mats} />
+      {ground && <Ground h={handle} />}
       <Frame mats={mats} geos={geos} />
       {[0, 1, 2].map((i) => (
         <Housing key={i} i={i} mats={mats} geos={geos} h={handle} label={labels[i]} pointer={pointer} />
