@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CONTACT } from "@/content/plates";
 import { isHomePath } from "@/content/site";
+import { MENU_EVENT } from "@/components/Nav";
 
 /**
  * THE PHONE'S ACTION BAR.
@@ -16,8 +17,17 @@ import { isHomePath } from "@/content/site";
 export function MobileBar() {
   const pathname = usePathname();
   const [on, setOn] = useState(false);
+  // the phone menu is open over the page: the bar stays visible but is out of
+  // reach, like the rest of the page behind the menu (Nav.tsx)
+  const [menuOpen, setMenuOpen] = useState(false);
   const home = isHomePath(pathname);
   const bookHref = home ? "#book" : "/water-test/";
+
+  useEffect(() => {
+    const onMenu = (e: Event) => setMenuOpen(!!(e as CustomEvent<boolean>).detail);
+    window.addEventListener(MENU_EVENT, onMenu);
+    return () => window.removeEventListener(MENU_EVENT, onMenu);
+  }, []);
 
   useEffect(() => {
     let raf = 0;
@@ -59,7 +69,7 @@ export function MobileBar() {
   }, [pathname]);
 
   return (
-    <div className={`mbar${on ? " is-on" : ""}`} {...({ inert: on ? undefined : "" } as Record<string, unknown>)}>
+    <div className={`mbar${on ? " is-on" : ""}`} {...({ inert: on && !menuOpen ? undefined : "" } as Record<string, unknown>)}>
       <a className="mbar-call" href={`tel:${CONTACT.phone.replace(/\s/g, "")}`}>
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5.5 3.5h3l1.6 4.4-2.2 1.4a11 11 0 0 0 6.8 6.8l1.4-2.2 4.4 1.6v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 3.5 5.7a2 2 0 0 1 2-2.2Z" />

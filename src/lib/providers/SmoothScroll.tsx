@@ -188,8 +188,15 @@ const FOCUSABLE = "a[href], button, input, select, textarea, summary, iframe, [t
  * long as it holds focus, and data-hash-target hides the ring on it
  * (globals.css): it is a landing point, not a control.
  */
-function focusTarget(el: Element) {
+function focusTarget(el: Element, tries = 12) {
   if (!(el instanceof HTMLElement)) return;
+  // A link in the phone menu runs this while the page behind the open menu is
+  // still inert (Nav.tsx), and focus() on an inert element does nothing. The
+  // menu shuts in the same click, so wait a frame or two for that.
+  if (el.closest("[inert]")) {
+    if (tries > 0) requestAnimationFrame(() => focusTarget(el, tries - 1));
+    return;
+  }
   if (!el.matches(FOCUSABLE)) {
     el.setAttribute("tabindex", "-1");
     el.setAttribute("data-hash-target", "");

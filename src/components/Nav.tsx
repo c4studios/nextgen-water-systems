@@ -29,6 +29,9 @@ import { Wordmark } from "@/components/site/Wordmark";
 /** scroll distance over which the bar detaches into the pill */
 const DETACH = 260;
 
+/** fired on window with `detail: boolean` whenever the phone menu opens or shuts */
+export const MENU_EVENT = "ngw:menu";
+
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -100,6 +103,53 @@ export function Nav() {
 
   const headRef = useRef<HTMLElement>(null);
   const ringBtnRef = useRef<HTMLButtonElement>(null);
+  const burgerRef = useRef<HTMLButtonElement>(null);
+  const sheetInRef = useRef<HTMLDivElement>(null);
+
+  /* ---- the phone menu as a proper overlay (ship audit F5, 3 Dec 2026) ----
+     Closing while focus is inside the sheet hands focus back to the toggle,
+     before the sheet goes inert and would drop it on the floor. */
+  const closeSheet = useCallback((returnFocus = false) => {
+    const inside = !!sheetInRef.current?.contains(document.activeElement);
+    setSheet(false);
+    if (returnFocus || inside) burgerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // a new page never opens under an open menu
+  useEffect(() => {
+    setSheet(false);
+  }, [pathname]);
+
+  /* While the sheet is open the page behind it is inert: Tab cannot wander
+     under the sheet, and a screen reader reads only the menu. Escape closes
+     it and returns focus to the toggle. A tap on the page closes it too,
+     since inert would otherwise swallow that tap. The phone's action bar is
+     MobileBar's to make inert, so it is told through an event. */
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(MENU_EVENT, { detail: sheet }));
+    if (!sheet) return;
+    const behind = [...document.querySelectorAll<HTMLElement>("main#main, footer.sfoot")];
+    behind.forEach((el) => {
+      el.inert = true;
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      closeSheet(true);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!headRef.current?.contains(e.target as Node)) closeSheet();
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      behind.forEach((el) => {
+        el.inert = false;
+      });
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [sheet, closeSheet]);
 
   /* ---- the morph ---- */
   useEffect(() => {
@@ -206,6 +256,7 @@ export function Nav() {
           </button>
 
           <button
+            ref={burgerRef}
             className="nav-burger"
             onClick={() => setSheet((o) => !o)}
             aria-label={sheet ? "Close menu" : "Open menu"}
@@ -217,25 +268,25 @@ export function Nav() {
         </div>
 
         <nav id="ng-menu" className={cn("nav-sheet", sheet && "is-open")} aria-label="Menu">
-          <div className="nav-sheet-in" {...({ inert: sheet ? undefined : "" } as Record<string, unknown>)}>
+          <div ref={sheetInRef} className="nav-sheet-in" {...({ inert: sheet ? undefined : "" } as Record<string, unknown>)}>
             {navRoutes.map((r) => (
               <Link
                 key={r.href}
                 href={targetFor(r, home)}
                 aria-current={here(r.href) ? "page" : undefined}
-                onClick={() => setSheet(false)}
+                onClick={() => closeSheet()}
               >
                 {r.label}
               </Link>
             ))}
             <div className="nav-sheet-more">
               {ROUTES.filter((r) => !r.inNav && r.href !== "/water-test/").map((r) => (
-                <Link key={r.href} href={r.href} aria-current={here(r.href) ? "page" : undefined} onClick={() => setSheet(false)}>
+                <Link key={r.href} href={r.href} aria-current={here(r.href) ? "page" : undefined} onClick={() => closeSheet()}>
                   {r.label}
                 </Link>
               ))}
             </div>
-            <Link className="nav-sheet-cta" href={bookHref} onClick={() => setSheet(false)}>
+            <Link className="nav-sheet-cta" href={bookHref} onClick={() => closeSheet()}>
               Book your free water test
             </Link>
           </div>
