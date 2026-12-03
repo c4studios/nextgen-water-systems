@@ -50,10 +50,21 @@ import { EMPTY_TOLD, TOLD_EVENTS, readTold, toldLine, toldStages, type Told } fr
 
 const MachineStage = dynamic(() => import("@/components/machine/MachineStage"), { ssr: false });
 
+/** Asks for a WebGL context on a spare canvas, and closes it again at once.
+ *  Left open, it was closed whenever the browser next collected garbage, and
+ *  closing a context waits for the graphics process to finish what it has
+ *  queued. On most loads that moment fell while the scene's shader programs
+ *  were being built: one task of about 0.3 s with no script in it, which is
+ *  what Lighthouse's phone test listed as its longest (a Chrome trace named
+ *  it, 3 Dec 2026, .claude/capture/out/me/trace.mjs). Closed here, the
+ *  graphics process has nothing else queued. */
 function hasWebGL(): boolean {
   try {
     const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    const gl = c.getContext("webgl2") || c.getContext("webgl");
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
   } catch {
     return false;
   }
