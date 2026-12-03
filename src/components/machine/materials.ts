@@ -15,6 +15,7 @@
 import * as THREE from "three";
 import { heightToNormal, makeOrangePeel } from "@/components/blueprint/surfaces";
 import { drawMedia, applyMedia, standIn, type MediaKind, type MediaSet } from "./media";
+import { wake } from "./sceneWake";
 
 export type MachineMaterials = ReturnType<typeof makeMachineMaterials>;
 
@@ -97,7 +98,7 @@ function makeMoulding(): THREE.CanvasTexture | null {
 
 /** the satin of a moulded part is never even: broad soft patches a shade
  *  glossier or duller, and faint flow streaks along the draw */
-function makeSatin(seed = 9, base = 0.5, amp = 0.12): THREE.CanvasTexture | null {
+function makeSatin(seed = 9, base = 0.5, amp = 0.12, streaks = 90): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const W = 512;
   const H = 512;
@@ -125,8 +126,9 @@ function makeSatin(seed = 9, base = 0.5, amp = 0.12): THREE.CanvasTexture | null
       g.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
     }
   }
-  // streaks along v (the lathe's profile direction)
-  for (let i = 0; i < 90; i++) {
+  // streaks along v (the lathe's profile direction); none on a sprayed sheet,
+  // where they read as brushing
+  for (let i = 0; i < streaks; i++) {
     const x = rnd() * W;
     g.fillStyle = `rgba(${rnd() < 0.5 ? "255,255,255" : "0,0,0"},${(0.03 + rnd() * 0.05).toFixed(3)})`;
     g.fillRect(x, 0, 1 + rnd() * 3, H);
@@ -200,6 +202,10 @@ export function makeMachineMaterials(relief = 1) {
   const moulding = makeMoulding();
   const satin = makeSatin(9, 0.37, 0.1);
   const satinHead = makeSatin(21, 0.36, 0.1);
+  // the cover's: a roughness of about 0.56 (the old flat value) with patches
+  // of a tenth either way; read as roughness map x 1.1
+  const satinCover = makeSatin(33, 0.51, 0.09, 0);
+  if (satinCover) satinCover.repeat.set(1 / 80, 1 / 80);
   const speckle = makeSpeckle();
   const streaks = makeDrawnStreaks();
 
@@ -279,16 +285,33 @@ export function makeMachineMaterials(relief = 1) {
       m.clearcoatRoughness = 0.42;
       m.envMapIntensity = 1.2;
       m.normalScale.set(0.3 * relief, 0.3 * relief);
+      // a powder-coated sheet is never one even sheen: broad soft patches a
+      // shade glossier or duller, as on the moulded bowls. Its UVs are in
+      // centimetres, so the satin repeats about every 80 cm, once across the face
+      if (satinCover) {
+        m.roughnessMap = satinCover;
+        m.roughness = 1.1;
+      }
       return m;
     })(),
     /** the cover seen from inside: the same sheet, turned away from the light */
     coverInside: new THREE.MeshStandardMaterial({ color: "#86888a", roughness: 0.72, metalness: 0, side: THREE.BackSide }),
     /** the raised lettering: the same dark semi-matte as the concept, on real relief */
     letterFace: new THREE.MeshPhysicalMaterial({ color: "#222426", roughness: 0.4, metalness: 0.05, clearcoat: 0.45, clearcoatRoughness: 0.25 }),
-    brass: new THREE.MeshPhysicalMaterial({ color: "#c9a152", roughness: 0.3, metalness: 1, envMapIntensity: 1.4 }),
-    brassDull: new THREE.MeshPhysicalMaterial({ color: "#a98240", roughness: 0.48, metalness: 1 }),
-    copper: new THREE.MeshPhysicalMaterial({ color: "#c98459", roughness: 0.36, roughnessMap: streaks ?? undefined, metalness: 1, envMapIntensity: 1.4 }),
-    stainless: new THREE.MeshPhysicalMaterial({ color: "#e4e6e8", roughness: 0.12, metalness: 1, envMapIntensity: 1.5 }),
+    /* THE METALS (2 Nov 2026). A metal's colour is its reflectance at normal
+       incidence, and that is a measured quantity: copper about (0.95, 0.64,
+       0.54) linear, brass (0.91, 0.78, 0.42), polished stainless or chrome
+       about 0.55 to 0.6. The old values were picked as paint (copper #c98459
+       is 0.58, 0.23, 0.10 linear, a reflectance no metal has), which is why
+       the runs read as orange plastic: a dark saturated metal reflects the
+       studio as a muddy brown and never throws the pale highlight a pipe
+       does. These are the measured values darkened toward an installed
+       unit's, as copper and brass tarnish (copper here is about 0.80, 0.42,
+       0.28), and the colour now comes from what they reflect. */
+    brass: new THREE.MeshPhysicalMaterial({ color: "#e7ce95", roughness: 0.3, metalness: 1, envMapIntensity: 1.25 }),
+    brassDull: new THREE.MeshPhysicalMaterial({ color: "#ceb782", roughness: 0.46, metalness: 1 }),
+    copper: new THREE.MeshPhysicalMaterial({ color: "#e7ad90", roughness: 0.28, roughnessMap: streaks ?? undefined, metalness: 1, envMapIntensity: 1.3 }),
+    stainless: new THREE.MeshPhysicalMaterial({ color: "#c9cbcd", roughness: 0.12, metalness: 1, envMapIntensity: 1.35 }),
     steelDark: new THREE.MeshPhysicalMaterial({ color: "#9a9c9e", roughness: 0.4, metalness: 1 }),
     glass: new THREE.MeshPhysicalMaterial({
       color: "#ffffff",
@@ -304,7 +327,7 @@ export function makeMachineMaterials(relief = 1) {
     needle: new THREE.MeshStandardMaterial({ color: "#c8281e", roughness: 0.45, metalness: 0.1 }),
     red: new THREE.MeshPhysicalMaterial({ color: "#c9261c", roughness: 0.38, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.3 }),
     bolt: new THREE.MeshPhysicalMaterial({ color: "#2a2b2d", roughness: 0.42, metalness: 0.9 }),
-    screw: new THREE.MeshPhysicalMaterial({ color: "#d6d8da", roughness: 0.26, metalness: 1 }),
+    screw: new THREE.MeshPhysicalMaterial({ color: "#c9cbcd", roughness: 0.26, metalness: 1 }),
     valveBlue: new THREE.MeshPhysicalMaterial({ color: "#1f5fb0", roughness: 0.42, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
     /** the sediment cartridge's three grades of spun fibre, coarse outside */
     cartWhite: bed(media.fibreCoarse, { roughness: 1 }),
@@ -372,7 +395,11 @@ export function loadMachineMedia(m: MachineMaterials, size: number): Promise<voi
     const order: MediaKind[] = ["fibreCoarse", "fibreMid", "fibreFine", "kdf", "gac", "beads"];
     for (const kind of order) {
       const drawn = await drawMedia(kind, size);
-      if (drawn) applyMedia(m.media[kind], drawn);
+      if (drawn) {
+        applyMedia(m.media[kind], drawn);
+        // the scene draws on demand: a bed swapped in is a frame to draw
+        wake();
+      }
     }
     if (typeof document !== "undefined") document.documentElement.dataset.ngmedia = "1";
   })();

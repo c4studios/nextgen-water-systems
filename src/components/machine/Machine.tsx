@@ -280,7 +280,7 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), c: new THREE.Color(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), []);
   const clock = useRef(0);
   const waterRef = useRef<THREE.Mesh>(null);
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     // the section faces follow the wedge
     const th = h.cut[i];
     const open = th > 0.002;
@@ -309,10 +309,15 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
       wb.visible = f > 0.01 || warm;
       (wb.material as THREE.MeshPhysicalMaterial).opacity = 0.62 * f;
     }
-    // the core glows while the water runs: the clean water, rising
+    // the core glows while the water runs: the clean water, rising. A tint,
+    // not a lamp: at 1.6 the glow only ever read as white because the medium
+    // and high tiers clipped it; tone mapped, it showed as a neon tube
     const core = cutMats.core as THREE.MeshStandardMaterial;
-    if (core.emissive) core.emissiveIntensity = 1.6 * f;
+    if (core.emissive) core.emissiveIntensity = 0.5 * f;
     if (!mesh.visible) return;
+    // running water moves on its own clock: while it runs, the scene keeps
+    // drawing even with the scroll at rest (the canvas draws on demand)
+    if (f > 0.01) state.invalidate();
     clock.current += dt * 0.11 * f;
     const R_OUT = BOWL.r - BOWL.wall - 0.35;
     for (let k = 0; k < N; k++) {

@@ -21,6 +21,7 @@ import { loadMachineMedia, makeMachineMaterials } from "./materials";
 import { BLOOM_INTENSITY, CA_OFFSET, GRAIN_OPACITY, PostChain, VIGNETTE_DARKNESS } from "./PostChain";
 import { Studio, configureStudio } from "./Studio";
 import { precompile } from "./precompile";
+import { setWaker, wake } from "./sceneWake";
 import { coverPose, LIFT_RISE } from "./coverLift";
 import { BOWL, COVER, COVER_Y, HOUSING_X } from "./dims";
 import { HERO, HERO_OPEN_EVENT, JOURNEY_HOVER, STAGE_RIDE } from "@/components/blueprint/heroState";
@@ -81,6 +82,35 @@ function sampleRail(sel: "pos" | "tgt", i: number, t: number, out: THREE.Vector3
   out.set(crAxis(P0[0], P1[0], P2[0], P3[0], t), crAxis(P0[1], P1[1], P2[1], P3[1], t), crAxis(P0[2], P1[2], P2[2], P3[2], t));
 }
 
+/* THE RAIL'S TIMING (2 Nov 2026). Each segment used to be eased on its own
+   (a smoothstep from key to key), so the camera braked to a dead stop at
+   EVERY key, ten of them in the middle of a move: on the way to stage 1 it
+   stopped at the cover's top, at the three-quarter view, at the mains and on
+   arrival, however steadily the visitor scrolled. That reads as a camera on
+   a stepper motor, not a dolly. The poses at the keys are exactly where they
+   were composed; what changes is the speed through them. Progress along the
+   rail is a monotone cubic through the keys (harmonic-mean slopes, so it can
+   never run backwards), flat only where the camera should be still: either
+   end of the rail and either side of a hold. Everywhere else the camera keeps
+   its speed through the key and the velocity is continuous. */
+const isHold = (a: Key, b: Key) => a.pos.every((v, k) => Math.abs(v - b.pos[k]) < 1e-6) && a.tgt.every((v, k) => Math.abs(v - b.tgt[k]) < 1e-6);
+/** d(key index)/dp at each key: 0 where the camera comes to rest */
+const RAIL_SLOPE: number[] = CAM.map((key, i) => {
+  if (i === 0 || i === CAM.length - 1) return 0;
+  if (isHold(CAM[i - 1], key) || isHold(key, CAM[i + 1])) return 0;
+  return 2 / (key.p - CAM[i - 1].p + (CAM[i + 1].p - key.p));
+});
+/** how far through segment i the camera is at local time t (0..1): a cubic
+ *  Hermite whose end slopes are the keys' (a smoothstep when both are rests) */
+export function railEase(i: number, t: number): number {
+  const h = CAM[i + 1].p - CAM[i].p;
+  const a = RAIL_SLOPE[i] * h;
+  const b = RAIL_SLOPE[i + 1] * h;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return -2 * t3 + 3 * t2 + (t3 - 2 * t2 + t) * a + (t3 - t2) * b;
+}
+
 /** the section windows: when each housing is cut open and its water runs */
 export function interiorWindows(p: number): [number, number, number] {
   const w1 = ss(p, 0.33, 0.37) * (1 - ss(p, 0.455, 0.475));
@@ -120,12 +150,37 @@ function Rig({ progress, h, world, dof }: { progress: MutableRefObject<number>; 
   const ptr = useRef(new THREE.Vector2());
   const lit = useRef([0, 0, 0]);
   const side = useRef(0);
+  const gl = useThree((st) => st.gl);
+  const invalidate = useThree((st) => st.invalidate);
+  const shadowSig = useRef<number[]>([]);
+  // THE SHADOW MAP IS DRAWN WHEN A CASTER MOVES (2 Nov 2026). The key light
+  // and the machine stand still for nearly the whole page: only the cover's
+  // lift, the bowls at servicing, a section opening and the hero's turn change
+  // what casts. The map was redrawn every frame regardless, a whole extra pass
+  // of the scene; now it is redrawn when that pose changes (the end of this
+  // frame callback), and once more after a lost context comes back.
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    // a context that comes back has nothing on it, and at rest nothing else
+    // would ask for the frame that redraws it
+    const restored = () => {
+      gl.shadowMap.needsUpdate = true;
+      invalidate();
+    };
+    const el = gl.domElement;
+    el.addEventListener("webglcontextrestored", restored);
+    return () => {
+      el.removeEventListener("webglcontextrestored", restored);
+      gl.shadowMap.autoUpdate = true;
+    };
+  }, [gl, invalidate]);
   useFrame((state, delta) => {
     const p = progress.current;
     const i = segIndex(p);
     const a = CAM[i], b = CAM[i + 1];
     const t = THREE.MathUtils.clamp((p - a.p) / (b.p - a.p || 1), 0, 1);
-    const e = ss(t, 0, 1);
+    const e = railEase(i, t);
     sampleRail("pos", i, e, camera.position);
     sampleRail("tgt", i, e, tgt.current);
     const cam = camera as THREE.PerspectiveCamera;
@@ -329,6 +384,51 @@ function Rig({ progress, h, world, dof }: { progress: MutableRefObject<number>; 
       bowl.rotation.x = setDown * THREE.MathUtils.degToRad(-10);
       bowl.position.set((k - 1) * 4 * setDown, -unscrew * 6 - setDown * (BOWL.bottom - 6 + 0.4), setDown * 27);
     }
+
+    // ---- what changed, for the shadow map and for the next frame ----
+    const sig = shadowSig.current;
+    let k = 0;
+    let moved = sig.length === 0;
+    const note = (v: number) => {
+      if (!moved && Math.abs(sig[k] - v) > 1e-6) moved = true;
+      sig[k++] = v;
+    };
+    note(world.current ? world.current.rotation.y : 0);
+    for (const o of [h.cover, ...h.bowls]) {
+      if (!o) continue;
+      note(o.position.x);
+      note(o.position.y);
+      note(o.position.z);
+      note(o.rotation.x);
+      note(o.rotation.y);
+      note(o.rotation.z);
+    }
+    for (let c = 0; c < 3; c++) note(h.cut[c]);
+    if (moved) gl.shadowMap.needsUpdate = true;
+
+    // THE NEXT FRAME. Once settled the canvas draws on demand (sceneWake.ts):
+    // anything this callback eases asks for the frame after it until it has
+    // arrived, and arrived means set exactly to its target, so a scene at rest
+    // stops drawing instead of easing by ever smaller amounts forever.
+    const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
+    if (near(HERO.mix, HERO.mixT, 1e-4)) HERO.mix = HERO.mixT;
+    if (near(HERO.open, HERO.openT, 1e-4)) HERO.open = HERO.openT;
+    if (!HERO.dragging && near(HERO.yawT, HERO.yawRest, 1e-3)) HERO.yawT = HERO.yawRest;
+    if (near(HERO.yaw, HERO.yawT, 1e-4)) HERO.yaw = HERO.yawT;
+    if (near(ptr.current.x, state.pointer.x, 1e-4)) ptr.current.x = state.pointer.x;
+    if (near(ptr.current.y, state.pointer.y, 1e-4)) ptr.current.y = state.pointer.y;
+    let easing =
+      HERO.mix !== HERO.mixT ||
+      HERO.open !== HERO.openT ||
+      (hm > 0.001 && (HERO.yaw !== HERO.yawT || (!HERO.dragging && HERO.yawT !== HERO.yawRest))) ||
+      (par > 0.001 && (ptr.current.x !== state.pointer.x || ptr.current.y !== state.pointer.y)) ||
+      !near(side.current, sideT, 0.01);
+    for (let c = 0; c < 3; c++) {
+      const target = hm > 0.5 && hot === c && HERO.open > 0.6 ? 1 : 0;
+      if (near(lit.current[c], target, 1e-4)) lit.current[c] = target;
+      else easing = true;
+    }
+    if (easing || moved) state.invalidate();
   });
   return null;
 }
@@ -478,6 +578,80 @@ function Ready({ onReady }: { onReady?: () => void }) {
   return null;
 }
 
+/** Tells the page how to wake the canvas once it draws on demand (sceneWake.ts). */
+function Waker() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    setWaker(() => invalidate());
+    return () => setWaker(null);
+  }, [invalidate]);
+  return null;
+}
+
+/**
+ * THE GOVERNOR (2 Nov 2026). The tier is a guess made from the device
+ * (quality.ts: pointer, cores, memory, screen), and the guess is loosest
+ * where it matters most: a thin laptop with integrated graphics has a fine
+ * pointer, eight cores and a 900-pixel screen, so it is filed "high" and gets
+ * a 2x canvas with every extra on a GPU a fraction of the one the scene was
+ * tuned on. So the scene also watches its own frames. Over the frames it
+ * draws back to back (a scroll, an easing camera, running water), 48 at a
+ * time, if the slowest quarter take longer than about 21 ms (under 48 a second),
+ * the canvas resolution steps down a quarter, as far as 1x; if that is still
+ * not enough, the occlusion drops once to half resolution and its lowest
+ * quality. It only ever steps down: a scene that climbs back up the moment
+ * it is quick again just finds the same wall and stutters twice.
+ */
+const GOVERNOR = { frames: 48, slowMs: 21, step: 0.25, settleFrames: 30 };
+/** the browser's time for the frame being drawn: one value for every callback
+ *  in that frame (document.timeline), so two drawn frames can be told apart
+ *  from two with a rest between them */
+const frameTime = () => (typeof document !== "undefined" ? (document.timeline?.currentTime as number | null) : null) ?? performance.now();
+function Governor({ start, onShed }: { start: number; onShed: () => void }) {
+  const setDpr = useThree((s) => s.setDpr);
+  const st = useRef({ dpr: start, samples: [] as number[], wait: GOVERNOR.settleFrames, shed: false, last: -1, next: -1, ask: 0 });
+  useFrame(() => {
+    const g = st.current;
+    const now = frameTime();
+    // BACK TO BACK, or not a sample. Drawing on demand, the scene often rests a
+    // frame or two between two it draws (a slow pointer, a stepped scroll), and
+    // that gap is not the time either frame took: read as frame time, it filed
+    // an RTX 5080 slow and shed its occlusion on the first scroll. So each
+    // drawn frame asks for the time of the browser's next frame, and the next
+    // drawn frame counts only if it is that one. No answer yet means it is: the
+    // ask has not run because this callback came first in that frame.
+    const backToBack = g.last >= 0 && (g.next < 0 || Math.abs(now - g.next) < 3);
+    const ms = now - g.last;
+    g.last = now;
+    g.next = -1;
+    const ask = ++g.ask;
+    requestAnimationFrame((t) => {
+      if (g.ask === ask) g.next = t;
+    });
+    // a long task elsewhere on the page is not the scene's to fix either
+    if (!backToBack || !(ms > 0) || ms > 120) return;
+    if (g.wait > 0) {
+      g.wait -= 1;
+      return;
+    }
+    g.samples.push(ms);
+    if (g.samples.length < GOVERNOR.frames) return;
+    const sorted = g.samples.slice().sort((a, b) => a - b);
+    g.samples.length = 0;
+    if (sorted[Math.floor(sorted.length * 0.75)] <= GOVERNOR.slowMs) return;
+    if (g.dpr > 1) {
+      g.dpr = Math.max(1, Math.round((g.dpr - GOVERNOR.step) * 4) / 4);
+      setDpr(g.dpr);
+      g.wait = GOVERNOR.settleFrames;
+    } else if (!g.shed) {
+      g.shed = true;
+      onShed();
+      g.wait = GOVERNOR.settleFrames * 2;
+    }
+  });
+  return null;
+}
+
 type Props = { progress: MutableRefObject<number>; active: boolean; onReady?: () => void; callouts?: MutableRefObject<HTMLElement | null> };
 
 export default function MachineStage({ progress, active, onReady, callouts }: Props) {
@@ -493,6 +667,13 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
   const bloom = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ca = useRef<any>(null);
+  // the refs are stable, so the chain is built once for the life of the canvas
+  // (and once more if the governor sheds its heavy parts)
+  const [lite, setLite] = useState(false);
+  const shed = useCallback(() => setLite(true), []);
+  const post = useMemo(() => <PostChain tier={TIER} lite={lite} refs={{ dof, vig, grain, bloom, ca }} />, [lite]);
+  // the canvas resolution the tier starts at: the screen's own, within the tier's range
+  const startDpr = useMemo(() => (typeof window === "undefined" ? 1 : Math.min(Q.dpr[1], Math.max(Q.dpr[0], window.devicePixelRatio || 1))), []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has("ngdiag")) (window as unknown as Record<string, unknown>).__mh = h;
   }, [h]);
@@ -500,7 +681,8 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
   // frame ever waits on a link; then it runs regardless of `active` until the
   // scene has drawn its settled frames (Ready), so the warm-up and the post
   // chain's first compile happen at load even if the visitor has already
-  // scrolled on; after that it follows `active`.
+  // scrolled on; after that it follows `active`, and while active it draws on
+  // demand: only when something it shows has changed (sceneWake.ts).
   const [compiled, setCompiled] = useState(false);
   const [settled, setSettled] = useState(false);
   const handleCompiled = useCallback(() => setCompiled(true), []);
@@ -508,6 +690,23 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
     setSettled(true);
     onReady?.();
   }, [onReady]);
+  // ON DEMAND once settled (sceneWake.ts): the first frame of each stretch on
+  // screen is asked for here; after that the scene asks for its own while
+  // anything in it moves, and the page wakes it when the scroll, the hero's
+  // box or the pointer changes what it shows
+  useEffect(() => {
+    if (settled && active) wake();
+  }, [settled, active]);
+  useEffect(() => {
+    // the pointer parallax and the hero's drag read the pointer; a release
+    // lets the turned machine ease back to rest
+    const on = () => wake();
+    const kinds = ["pointermove", "pointerdown", "pointerup", "pointercancel"] as const;
+    for (const k of kinds) window.addEventListener(k, on, { passive: true });
+    return () => {
+      for (const k of kinds) window.removeEventListener(k, on);
+    };
+  }, []);
 
   // THE TAPS. On the hero a tap on the closed cover lifts it (a drag is a
   // drag, not a tap). A tap on a housing goes to that stage's beat in the
@@ -516,6 +715,7 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
   const openCover = useCallback(() => {
     if (HERO.mix < 0.5 || HERO.dragged || HERO.openT > 0.5) return;
     HERO.openT = 1;
+    wake();
     window.dispatchEvent(new CustomEvent(HERO_OPEN_EVENT));
   }, []);
   const pointer = useMemo(
@@ -540,7 +740,7 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
   );
   return (
     <Canvas
-      frameloop={compiled && (active || !settled) ? "always" : "never"}
+      frameloop={!compiled ? "never" : !settled ? "always" : active ? "demand" : "never"}
       dpr={Q.dpr}
       shadows
       camera={{ position: [0, 44, 172], fov: 38, near: 4, far: 900 }}
@@ -558,11 +758,18 @@ export default function MachineStage({ progress, active, onReady, callouts }: Pr
       <CalloutDriver progress={progress} host={callouts} />
       <PostDriver vig={vig} grain={grain} bloom={bloom} ca={ca} />
       <Ready onReady={handleReady} />
-      {/* not memoised, on purpose: each re-render has the composer rebuild its
-          passes, and the rebuilt passes are the grade the page was signed off
-          with. Built only once, the journey's vignette came out darker at the
-          edges (measured 19 Sep 2026). */}
-      <PostChain tier={TIER} refs={{ dof, vig, grain, bloom, ca }} />
+      <Waker />
+      <Governor start={startDpr} onShed={shed} />
+      {/* BUILT ONCE (2 Nov 2026). It used to be rebuilt on every re-render, on
+          purpose: built once, the journey's vignette had come out darker (19
+          Sep 2026). That was traced the same day to a mutated vector prop that
+          re-keyed the aberration effect and reordered the chain (issue 75),
+          fixed since, and the vignette is no longer in the default chain.
+          Built once, a re-render of the stage (the journey's edges flip
+          `active`) cannot rebuild the chain's passes mid-scroll. The long
+          frame going into the footer (issue 76) is not this: it measures the
+          same with the chain built once (C4-main/_ngscrollc.mjs). */}
+      {post}
     </Canvas>
   );
 }

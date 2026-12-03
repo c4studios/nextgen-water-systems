@@ -41,6 +41,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { gsap, ScrollTrigger } from "@/lib/gsap";
 import { scrollToY } from "@/lib/providers/SmoothScroll";
 import { HERO, JOURNEY_HOVER, STAGE_RIDE } from "@/components/blueprint/heroState";
+import { wake } from "@/components/machine/sceneWake";
 import { JOURNEY_ID, PHONE_CUT, isMobileCut, journeyEndY, journeyProgress, journeyY, unmapWide } from "@/components/blueprint/journeyMap";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { RAIL_STOPS, STORY_BEATS, type RailStop } from "@/content/journeyStory";
@@ -370,6 +371,9 @@ export function Journey() {
     const root = rootRef.current;
     if (!root || !webgl) return;
     let raf = 0;
+    // what the scene last drew from: it draws on demand once settled
+    // (machine/sceneWake.ts), so a change here is what asks it for a frame
+    const seen = { p: NaN, y: NaN, mixT: NaN, mix: NaN };
     const loop = () => {
       raf = requestAnimationFrame(loop);
       const vh = window.innerHeight;
@@ -392,6 +396,17 @@ export function Journey() {
       } else {
         if (dt < CUT_OUT_MS + CUT_IN_MS) dip = (dt - CUT_OUT_MS) / CUT_IN_MS;
         u3d.current = pScroll.current;
+      }
+      // the journey scalar (scrubbed, so it keeps easing after the scroll
+      // stops), the scroll itself (the entrance ride and the hero's box read
+      // it) and the owner: any change and the scene draws the next frame
+      const sy = window.scrollY;
+      if (u3d.current !== seen.p || sy !== seen.y || HERO.mixT !== seen.mixT || HERO.mix !== seen.mix) {
+        seen.p = u3d.current;
+        seen.y = sy;
+        seen.mixT = HERO.mixT;
+        seen.mix = HERO.mix;
+        wake();
       }
       const wrap = canvasWrapRef.current;
       if (wrap) {
