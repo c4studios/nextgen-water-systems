@@ -146,7 +146,15 @@ export function Journey() {
   }, []);
 
   useEffect(() => {
-    if (reduced) {
+    // useReducedMotion answers false until its own effect has run, which is
+    // one render too late: by then this effect had already mounted the scene,
+    // and a visitor who asked for reduced motion downloaded the whole 3D
+    // engine (565 KiB gzipped) and opened a WebGL context for a scene they
+    // were never shown (ship audit, 3 Dec 2026). So the setting is read here
+    // as well, before anything is mounted. The hook still brings the change
+    // if the visitor flips the setting while the page is open.
+    const still = reduced || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) {
       setWebgl(false);
       return;
     }
