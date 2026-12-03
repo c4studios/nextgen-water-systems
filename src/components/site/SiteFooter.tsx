@@ -74,7 +74,14 @@ export function SiteFooter() {
       <div className="sfoot-rule" aria-hidden="true" />
 
       <div className="sfoot-bottom">
-        <span>© 2026 Next Gen Water Systems · ABN 25 770 821 226 · Perth, Western Australia</span>
+        {/* the year is read at build, and every deploy rebuilds the pages
+            (ship audit F22) */}
+        <span>
+          © {new Date().getFullYear()} Next Gen Water Systems · ABN 25 770 821 226 · Perth, Western Australia ·{" "}
+          <Link className="sfoot-privacy" href="/privacy/">
+            Privacy
+          </Link>
+        </span>
         <span className="sfoot-credit">
           <C4FooterCredit />
         </span>

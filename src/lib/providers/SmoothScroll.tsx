@@ -103,7 +103,8 @@ export function goTo(href: string): boolean {
     if (id) {
       const el = document.getElementById(id);
       if (!el) return false;
-      scrollToEl(el);
+      const landed = scrollToEl(el);
+      if (landed) focusTarget(landed);
     } else {
       scrollToY(0);
     }
@@ -177,20 +178,56 @@ export function scrollToY(y: number, opts: { duration?: number; onComplete?: () 
   });
 }
 
+const FOCUSABLE = "a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable='true']";
+
+/**
+ * Move keyboard focus to where an in-page link landed. preventDefault on the
+ * click (above) stops the browser doing this itself, which left the skip link
+ * focused after Enter, so the next Tab went to the header logo (ship audit F4,
+ * 3 Dec 2026). A target that cannot take focus is given tabindex="-1" for as
+ * long as it holds focus, and data-hash-target hides the ring on it
+ * (globals.css): it is a landing point, not a control.
+ */
+function focusTarget(el: Element, tries = 12) {
+  if (!(el instanceof HTMLElement)) return;
+  // A link in the phone menu runs this while the page behind the open menu is
+  // still inert (Nav.tsx), and focus() on an inert element does nothing. The
+  // menu shuts in the same click, so wait a frame or two for that.
+  if (el.closest("[inert]")) {
+    if (tries > 0) requestAnimationFrame(() => focusTarget(el, tries - 1));
+    return;
+  }
+  if (!el.matches(FOCUSABLE)) {
+    el.setAttribute("tabindex", "-1");
+    el.setAttribute("data-hash-target", "");
+    el.addEventListener(
+      "blur",
+      () => {
+        el.removeAttribute("tabindex");
+        el.removeAttribute("data-hash-target");
+      },
+      { once: true },
+    );
+  }
+  el.focus({ preventScroll: true });
+}
+
 /**
  * Scroll an element to the top of the viewport. The gap left above it is the
  * page's `scroll-padding-top` plus the element's own `scroll-margin-top`,
  * exactly what the browser's own jump to it uses, so a link that glides and an
  * address typed in with a #section land in the same place.
+ *
+ * Returns the element it actually scrolled to (see the next comment), or null.
  */
-export function scrollToEl(el: Element | null, offset?: number) {
-  if (!el) return;
+export function scrollToEl(el: Element | null, offset?: number): Element | null {
+  if (!el) return null;
   // A target with no box cannot be scrolled to: the pinned journey is removed
   // under reduced motion and where there is no WebGL, and "#journey" then
   // measured as the top of the page. What stands in for it follows it in the
   // document (the static story), so the link goes there.
   while (el && el.getClientRects().length === 0) el = el.nextElementSibling;
-  if (!el) return;
+  if (!el) return null;
   const target = el;
   const px = (v: string) => parseFloat(v) || 0;
   const gap =
@@ -212,4 +249,5 @@ export function scrollToEl(el: Element | null, offset?: number) {
       if (Math.abs(y2 - window.scrollY) > 2) scrollToY(y2, { duration: 0.45 });
     },
   });
+  return target;
 }

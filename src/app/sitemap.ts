@@ -16,21 +16,24 @@ import { ARTICLES } from "@/content/articles";
 // build) refuses this route unless it says so.
 export const dynamic = "force-static";
 
+// No lastmod (ship audit F23). It was stamped with the build time on every
+// page, so every deploy claimed every page had changed. Google ignores a
+// lastmod it cannot trust, so none is better than a wrong one.
 export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
   return [
-    { url: `${SITE_ORIGIN}/`, lastModified: now, changeFrequency: "monthly", priority: 1 },
+    { url: `${SITE_ORIGIN}/`, changeFrequency: "monthly", priority: 1 },
     ...ROUTES.map((r) => ({
       url: `${SITE_ORIGIN}${r.href}`,
-      lastModified: now,
       changeFrequency: "monthly" as const,
       priority: r.href === "/water-test/" ? 0.9 : 0.7,
     })),
     ...ARTICLES.map((a) => ({
       url: `${SITE_ORIGIN}${a.href}`,
-      lastModified: new Date(a.published),
       changeFrequency: "yearly" as const,
       priority: 0.6,
     })),
+    // not in ROUTES, which also builds the nav: it is linked from the footer
+    // line and under the booking form instead
+    { url: `${SITE_ORIGIN}/privacy/`, changeFrequency: "yearly", priority: 0.3 },
   ];
 }

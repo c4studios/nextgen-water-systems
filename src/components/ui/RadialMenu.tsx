@@ -22,6 +22,14 @@ import { cn } from "@/lib/cn";
  *
  * Opens on right-click anywhere in the journey, on click of the nav orb, and on
  * long-press or tap on touch. Escape closes; arrow keys walk the ring.
+ *
+ * Keyboard and screen readers (ship audit F15, 3 Dec 2026). It is a disclosure,
+ * not an ARIA menu: the trigger carries aria-expanded, and the ring holds one
+ * real link per wedge in a labelled nav. The links sit over the glyphs with
+ * pointer-events off, so the mouse still works the drawn wedges exactly as
+ * before, while Tab and the arrow keys move through the links. Focusing a link
+ * lights its wedge. Escape closes and puts focus back on the trigger, and
+ * tabbing out of the ring closes it.
  */
 
 export type RadialItem = {
@@ -61,21 +69,28 @@ function slicePath(index: number, total: number, outer: number, inner: number) {
 }
 
 export function RadialMenu({
+  id,
   items,
   open,
   at,
   onClose,
+  trigger,
   size = 268,
   bandWidth = 56,
   outerRingWidth = 10,
   outerGap = 7,
   innerGap = 9,
 }: {
+  /** the id the trigger's aria-controls points at */
+  id?: string;
   items: RadialItem[];
   open: boolean;
   /** viewport point the ring centres on */
   at: { x: number; y: number } | null;
   onClose: () => void;
+  /** the button that opened it: focus returns here, and tabbing back to it
+      does not count as leaving */
+  trigger?: React.RefObject<HTMLElement | null>;
   size?: number;
   bandWidth?: number;
   outerRingWidth?: number;
@@ -86,6 +101,7 @@ export function RadialMenu({
   const [active, setActive] = useState<number | null>(null);
   const [mounted, setMounted] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const keyRefs = useRef<(HTMLAnchorElement | null)[]>([]);
 
   const radius = size / 2;
   const ringOuter = radius;
@@ -103,29 +119,25 @@ export function RadialMenu({
       setActive(null);
       return;
     }
+    // Arrow keys walk the links round the ring, from the trigger too. Enter
+    // is the focused link's own; Space is added below on each link.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+        trigger?.current?.focus({ preventScroll: true });
         return;
       }
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        setActive((a) => ((a ?? -1) + 1) % items.length);
-      }
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setActive((a) => ((a ?? items.length) - 1 + items.length) % items.length);
-      }
-      if ((e.key === "Enter" || e.key === " ") && active != null) {
-        e.preventDefault();
-        if (!goTo(items[active].href)) router.push(items[active].href);
-        onClose();
-      }
+      const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const cur = keyRefs.current.findIndex((a) => a === document.activeElement);
+      const from = cur >= 0 ? cur : step > 0 ? -1 : 0;
+      keyRefs.current[(from + step + items.length) % items.length]?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, items, active, onClose, router]);
+  }, [open, items, onClose, trigger]);
 
   if (!mounted || !open || !at) return null;
 
@@ -134,21 +146,36 @@ export function RadialMenu({
   const cx = Math.min(Math.max(at.x, pad), window.innerWidth - pad);
   const cy = Math.min(Math.max(at.y, pad), window.innerHeight - pad);
 
+  // Closing with focus inside the ring hands it back to the trigger, before the
+  // links unmount and drop it on the page body. When a link has already moved
+  // focus to the section it went to, focus stays there.
+  const close = () => {
+    const inside = !!rootRef.current?.contains(document.activeElement);
+    onClose();
+    if (inside) trigger?.current?.focus({ preventScroll: true });
+  };
+
   const go = (i: number) => {
     if (!goTo(items[i].href)) router.push(items[i].href);
-    onClose();
+    close();
   };
 
   return (
     <div
       className="rm"
+      id={id}
       ref={rootRef}
-      role="menu"
-      aria-label="Site menu"
       onPointerDown={(e) => {
-        if (e.target === rootRef.current) onClose();
+        if (e.target === rootRef.current) close();
       }}
       onContextMenu={(e) => e.preventDefault()}
+      onBlur={(e) => {
+        // Tab past the last link (or to anything outside) closes the ring.
+        // Shift+Tab back to the trigger keeps it open.
+        const to = e.relatedTarget as Node | null;
+        if (!to || rootRef.current?.contains(to) || trigger?.current?.contains(to)) return;
+        onClose();
+      }}
     >
       <div className="rm-ring" style={{ left: cx, top: cy, width: size, height: size }}>
         <svg
@@ -193,9 +220,6 @@ export function RadialMenu({
               <g
                 key={item.id}
                 className="rm-slice"
-                role="menuitem"
-                tabIndex={-1}
-                aria-label={item.label}
                 onPointerEnter={() => setActive(i)}
                 onPointerLeave={() => setActive((a) => (a === i ? null : a))}
                 onClick={() => go(i)}
@@ -216,8 +240,46 @@ export function RadialMenu({
           <circle className="rm-pip" cx={0} cy={centre - 7} r={2.5} />
         </svg>
 
-        {/* the label reads in the middle, where the eye already is */}
-        <span className="rm-label" aria-live="polite">
+        {/* One real link per wedge, centred on its glyph. The mouse goes
+            through them to the wedge underneath; the keyboard lands on them. */}
+        <nav className="rm-keys" aria-label="Quick menu">
+          {items.map((item, i) => {
+            const g = polarToCartesian(glyphRing, START_ANGLE + slice * i);
+            return (
+              <a
+                key={item.id}
+                ref={(el) => {
+                  keyRefs.current[i] = el;
+                }}
+                className="rm-key"
+                href={item.href}
+                aria-label={item.label}
+                style={{ left: radius + g.x, top: radius + g.y }}
+                onFocus={() => setActive(i)}
+                onBlur={() => setActive((a) => (a === i ? null : a))}
+                onKeyDown={(e) => {
+                  if (e.key === " ") {
+                    e.preventDefault();
+                    e.currentTarget.click();
+                  }
+                }}
+                onClick={(e) => {
+                  // the site's link handler (SmoothScroll) has usually taken
+                  // it already; if not, go the way a wedge click does
+                  if (!e.defaultPrevented) {
+                    e.preventDefault();
+                    if (!goTo(item.href)) router.push(item.href);
+                  }
+                  close();
+                }}
+              />
+            );
+          })}
+        </nav>
+
+        {/* the label reads in the middle, where the eye already is; a screen
+            reader hears the focused link's own name instead */}
+        <span className="rm-label" aria-hidden="true">
           {active != null ? items[active].label : "Next Gen"}
         </span>
       </div>

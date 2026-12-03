@@ -22,6 +22,23 @@ export const FORM_ENDPOINT: string | null =
   (process.env.NEXT_PUBLIC_BASE_PATH ?? "") === "" ? "/api/booking/" : null;
 
 /**
+ * What is missing or wrong in a booking, keyed by field name. The form checks
+ * this before it sends and the API route checks it again, so the visitor sees
+ * the same words either way. Only three things are needed to call someone
+ * back: a name, a suburb and a number.
+ */
+export type BookingField = "name" | "suburb" | "phone";
+export function bookingProblems(v: { name?: string; suburb?: string; phone?: string }): Partial<Record<BookingField, string>> {
+  const problems: Partial<Record<BookingField, string>> = {};
+  if (!v.name) problems.name = "Please tell us your name.";
+  if (!v.suburb) problems.suburb = "Which suburb are you in?";
+  if (!v.phone) problems.phone = "A contact number lets us call you back.";
+  // a real Australian number has at least eight digits, even without the area code
+  else if (v.phone.replace(/\D/g, "").length < 8) problems.phone = "That number looks too short. Please check it.";
+  return problems;
+}
+
+/**
  * What each stage physically DOES, under the booking form. Deliberately not
  * performance figures, and one row per stage, in the datasheet's own terms
  * (docs/sources.md is the rule: a claim appears only if it traces to a source).
