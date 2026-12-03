@@ -117,7 +117,8 @@ function breathe(): Promise<void> {
 /** compile every program the scene draws, for each place it is drawn into,
  *  and resolve when all of them have linked. `wanted` is asked after every
  *  pause: once it answers false (the scene was taken down while this waited)
- *  nothing more is sent to the renderer. */
+ *  nothing more is drawn or compiled. This call's own proxies and its spare
+ *  target are disposed on every way out, a throw included. */
 export async function precompile(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, into: DrawnInto[], wanted: () => boolean = () => true): Promise<void> {
   // every drawable in the scene, grouped by its material's clipping kind; each
   // compiles on its own (the scene's meshes are leaves), so nothing is built
@@ -144,76 +145,86 @@ export async function precompile(gl: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // environment map (PMREM), and that conversion draws, which resets the
   // clipping state a batch depends on
   const batches = [...kinds].sort(([a], [b]) => (a === "none" ? -1 : b === "none" ? 1 : 0));
-  /** leaves the renderer as the real draw of this kind, into this place, will find it */
-  const arm = (kind: string, where: DrawnInto) => {
+  /** draws this kind's proxy, unseen, into the spare target. The draw is what
+   *  leaves the renderer's clipping state as a real draw of this kind sets it. */
+  const draw = (kind: string) => {
     let proxy = proxies.get(kind);
     if (!proxy) proxies.set(kind, (proxy = proxyOf(kind)));
     stage.add(proxy);
     gl.setRenderTarget(target);
     gl.render(stage, camera);
     stage.remove(proxy);
+  };
+  /** leaves the renderer as the real draw of this kind, into this place, will find it */
+  const arm = (kind: string, where: DrawnInto) => {
+    draw(kind);
     gl.setRenderTarget(where === "target" ? target : null);
   };
   const gone = () => !wanted() || gl.getContext().isContextLost();
-  // a task of its own: the caller is the effect that follows the scene's
-  // mount, and without this pause the first stretch would run on the end of
-  // that mount's task
-  await breathe();
-  let sent = !gone();
-  // Every kind's proxy is drawn once here, before any of the scene's programs
-  // is queued. A proxy's first draw asks three for its uniforms, and that
-  // question waits until the GPU process has linked the proxy's own small
-  // program. Asked later, it waited behind everything queued ahead of it: 294 ms
-  // in one task after 31 programs, on Lighthouse's phone test (3 Dec 2026,
-  // .claude/capture/out/me/waits.mjs). Asked first, each wait is one small link.
-  // The main thread is given back after each, so no two share a task.
-  if (sent) {
-    try {
-      for (const [kind] of batches) {
-        arm(kind, into[0]);
-        gl.setRenderTarget(was);
-        await breathe();
-        if (gone()) {
-          sent = false;
-          break;
-        }
-      }
-      let since = performance.now();
-      handover: for (const where of sent ? into : []) {
-        for (const [kind, objects] of batches) {
-          arm(kind, where);
-          for (const o of objects) {
-            gl.compile(o, camera, scene);
-            if (performance.now() - since < SLICE_MS) continue;
-            gl.setRenderTarget(was);
-            await breathe();
-            if (gone()) {
-              sent = false;
-              break handover;
-            }
-            arm(kind, where);
-            since = performance.now();
+  try {
+    // a task of its own: the caller is the effect that follows the scene's
+    // mount, and without this pause the first stretch would run on the end of
+    // that mount's task
+    await breathe();
+    let sent = !gone();
+    // Every kind's proxy is drawn once here, before any of the scene's programs
+    // is queued. At a proxy's first draw three asks WebGL for the program's
+    // uniforms, and that question waits until the GPU process has linked the
+    // proxy's own small program and everything queued ahead of it. Asked later,
+    // that was 31 of the scene's programs: 294 ms in one task on Lighthouse's
+    // phone test (3 Dec 2026, .claude/capture/out/me/waits.mjs). Asked here it
+    // has none of them ahead of it, and the longest such wait the same script
+    // then measured was about 50 ms. The main thread is given back after each
+    // draw, so no two share a task.
+    if (sent) {
+      try {
+        for (const [kind] of batches) {
+          draw(kind);
+          gl.setRenderTarget(was);
+          await breathe();
+          if (gone()) {
+            sent = false;
+            break;
           }
         }
+        let since = performance.now();
+        handover: for (const where of sent ? into : []) {
+          for (const [kind, objects] of batches) {
+            arm(kind, where);
+            for (const o of objects) {
+              gl.compile(o, camera, scene);
+              if (performance.now() - since < SLICE_MS) continue;
+              gl.setRenderTarget(was);
+              await breathe();
+              if (gone()) {
+                sent = false;
+                break handover;
+              }
+              arm(kind, where);
+              since = performance.now();
+            }
+          }
+        }
+      } finally {
+        if (sent) gl.setRenderTarget(was);
       }
-    } finally {
-      if (sent) gl.setRenderTarget(was);
     }
-  }
-  if (sent) {
-    // wait on every program the scene's materials hold (both sides of a
-    // two-sided transparent material, both places drawn into), not only the
-    // ones this call created: a second run finds them all made and still linking
-    const programs = new Set<Linking>();
-    for (const m of materials) {
-      const held = (gl.properties.get(m) as { programs?: Map<string, Linking> }).programs;
-      held?.forEach((p) => programs.add(p));
+    if (sent) {
+      // wait on every program the scene's materials hold (both sides of a
+      // two-sided transparent material, both places drawn into), not only the
+      // ones this call created: a second run finds them all made and still linking
+      const programs = new Set<Linking>();
+      for (const m of materials) {
+        const held = (gl.properties.get(m) as { programs?: Map<string, Linking> }).programs;
+        held?.forEach((p) => programs.add(p));
+      }
+      await linked(gl, [...programs]);
     }
-    await linked(gl, [...programs]);
+  } finally {
+    for (const p of proxies.values()) {
+      p.geometry.dispose();
+      (p.material as THREE.Material).dispose();
+    }
+    target.dispose();
   }
-  for (const p of proxies.values()) {
-    p.geometry.dispose();
-    (p.material as THREE.Material).dispose();
-  }
-  target.dispose();
 }

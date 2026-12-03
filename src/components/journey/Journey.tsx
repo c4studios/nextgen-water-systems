@@ -50,18 +50,22 @@ import { EMPTY_TOLD, TOLD_EVENTS, readTold, toldLine, toldStages, type Told } fr
 
 const MachineStage = dynamic(() => import("@/components/machine/MachineStage"), { ssr: false });
 
-/** Asks for a WebGL context on a spare canvas, and closes it again at once.
+/** Asks for a WebGL 2 context on a spare canvas, and asks the browser to close
+ *  it again at once (WEBGL_lose_context, where the browser has it).
  *  Left open, it was closed whenever the browser next collected garbage, and
  *  closing a context waits for the graphics process to finish what it has
  *  queued. On most loads that moment fell while the scene's shader programs
  *  were being built: one task of about 0.3 s with no script in it, which is
  *  what Lighthouse's phone test listed as its longest (a Chrome trace named
- *  it, 3 Dec 2026, .claude/capture/out/me/trace.mjs). Closed here, the
- *  graphics process has nothing else queued. */
+ *  it, 3 Dec 2026, .claude/capture/out/me/trace.mjs). Closed here, before the
+ *  scene's own context exists, it has none of the scene's work to wait behind.
+ *  WebGL 2 only, because three draws with nothing older. Until 3 Dec 2026
+ *  this test also said yes to WebGL 1: the renderer then threw, and the page's
+ *  error screen replaced the whole home page (found in review, and reproduced
+ *  by withholding WebGL 2 in .claude/capture/out/me/probe.mjs). */
 function hasWebGL(): boolean {
   try {
-    const c = document.createElement("canvas");
-    const gl = c.getContext("webgl2") || c.getContext("webgl");
+    const gl = document.createElement("canvas").getContext("webgl2");
     if (!gl) return false;
     try {
       gl.getExtension("WEBGL_lose_context")?.loseContext();

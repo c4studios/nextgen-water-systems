@@ -578,10 +578,19 @@ function Precompile({ h, mats, size, onDone }: { h: MachineHandle; mats: ReturnT
     // chain built both sets, twice the programs it draws with, because the
     // water was a transmissive shell and three drew the scene into a target
     // for it. Nothing in the scene is transmissive now: water.ts.)
-    void precompile(gl, scene, camera, Q.ao ? ["target"] : ["screen"], () => live).then(() => {
+    const start = () => {
       if (!live) return;
       h.warm = 3;
       onDone();
+    };
+    // A throw in there is no reason to hold the scene back: the frame loop
+    // starts all the same, and the first frames build whatever was not built
+    // ahead of them, as every frame did before this warm-up existed. Left
+    // uncaught, it kept the loop held until the page gave up on the scene 25 s
+    // later (found in review, 3 Dec 2026).
+    void precompile(gl, scene, camera, Q.ao ? ["target"] : ["screen"], () => live).then(start, (e: unknown) => {
+      console.warn("[machine] the shader warm-up stopped early, so the first frames compile what is left", e);
+      start();
     });
     return () => {
       live = false;
