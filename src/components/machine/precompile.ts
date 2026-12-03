@@ -168,20 +168,18 @@ export async function precompile(gl: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // .claude/capture/out/me/waits.mjs). Asked first, each wait is one small link.
   // The main thread is given back after each, so no two share a task.
   if (sent) {
-    for (const [kind] of batches) {
-      arm(kind, into[0]);
-      gl.setRenderTarget(was);
-      await breathe();
-      if (gone()) {
-        sent = false;
-        break;
-      }
-    }
-  }
-  if (sent) {
     try {
+      for (const [kind] of batches) {
+        arm(kind, into[0]);
+        gl.setRenderTarget(was);
+        await breathe();
+        if (gone()) {
+          sent = false;
+          break;
+        }
+      }
       let since = performance.now();
-      handover: for (const where of into) {
+      handover: for (const where of sent ? into : []) {
         for (const [kind, objects] of batches) {
           arm(kind, where);
           for (const o of objects) {

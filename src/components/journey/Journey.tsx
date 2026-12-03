@@ -63,7 +63,11 @@ function hasWebGL(): boolean {
     const c = document.createElement("canvas");
     const gl = c.getContext("webgl2") || c.getContext("webgl");
     if (!gl) return false;
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    try {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      // the context was made, so the answer is yes whether or not it closed
+    }
     return true;
   } catch {
     return false;
