@@ -41,8 +41,11 @@ type Payload = {
   comments?: unknown;
 };
 
+/** A text field as one trimmed line. Line breaks and other control characters
+ *  become a space: a browser's text box cannot hold them, a scripted post can,
+ *  and the name and suburb go into the email's subject line. */
 const clean = (v: unknown, max: number): string =>
-  typeof v === "string" ? v.trim().slice(0, max) : "";
+  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "";
 
 /* ---- abuse controls (ship audit F3, 3 Dec 2026) ----
    The form only ever posts a few hundred bytes of JSON from this site's own
@@ -69,13 +72,20 @@ function crossSite(req: Request): boolean {
 }
 
 /* Rate limit: five posts per ten minutes per client address.
-   BEST EFFORT, PER SERVER INSTANCE. The counts live in this function's memory,
-   so each Vercel instance keeps its own, and a cold start forgets them. It
+   BEST EFFORT, PER SERVER INSTANCE. Each address and the times of its posts
+   live in this function's memory and nowhere else (app/privacy/page.tsx says
+   so, in those terms: change the two together). Each Vercel instance keeps
+   its own, and a cold start forgets them. It
    stops one visitor or one script hammering a warm instance, which is the
    common case for a small site. A shared limit needs a store (KV) or a Vercel
    Firewall rule, which is a project setting, not code. */
 const WINDOW_MS = 10 * 60 * 1000;
 const LIMIT = 5;
+/** The most addresses remembered at once. Past it the least recently seen go
+ *  first, so a flood from many addresses cannot grow the map without end. */
+const MAX_KEYS = 500;
+/** address -> the times of its posts inside the window, oldest first. The
+ *  map's own order is least recently seen first (a post re-inserts its key). */
 const hits = new Map<string, number[]>();
 
 /** Vercel overwrites x-forwarded-for with the visitor's public address, so the
@@ -87,12 +97,23 @@ function clientKey(req: Request): string {
 
 /** Records this post and says whether the address is over the limit. */
 function overLimit(key: string, now = Date.now()): boolean {
+  // Every post first drops each address whose last post has aged out, so an
+  // address is forgotten at the first post after its ten minutes are up. (An
+  // instance that gets no further post keeps what it has until it stops. The
+  // privacy page describes it that way.)
+  for (const [k, times] of hits) {
+    if (!times.length || now - times[times.length - 1] >= WINDOW_MS) hits.delete(k);
+  }
   const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
+  // one more than the limit is all the answer needs, however fast they come
+  if (recent.length > LIMIT + 1) recent.splice(0, recent.length - (LIMIT + 1));
+  hits.delete(key);
   hits.set(key, recent);
-  // keep the map from growing without end on a long-lived instance
-  if (hits.size > 1000) {
-    for (const [k, times] of hits) if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(k);
+  while (hits.size > MAX_KEYS) {
+    const oldest = hits.keys().next().value;
+    if (oldest === undefined) break;
+    hits.delete(oldest);
   }
   return recent.length > LIMIT;
 }

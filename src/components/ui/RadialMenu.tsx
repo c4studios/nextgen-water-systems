@@ -135,8 +135,22 @@ export function RadialMenu({
       const from = cur >= 0 ? cur : step > 0 ? -1 : 0;
       keyRefs.current[(from + step + items.length) % items.length]?.focus();
     };
+    // Focus leaving the trigger for anything but the ring closes it. Shift+Tab
+    // from the trigger used to leave the ring and its veil open over whichever
+    // link took focus (review, 3 Dec 2026). A blur to nothing (a click on a
+    // wedge, another window) is left alone.
+    const trig = trigger?.current ?? null;
+    const onTriggerOut = (e: FocusEvent) => {
+      const to = e.relatedTarget as Node | null;
+      if (!to || trig?.contains(to) || rootRef.current?.contains(to)) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    trig?.addEventListener("focusout", onTriggerOut);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      trig?.removeEventListener("focusout", onTriggerOut);
+    };
   }, [open, items, onClose, trigger]);
 
   if (!mounted || !open || !at) return null;

@@ -207,7 +207,13 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
   }
 
   return (
-    <form className="tform" onSubmit={onSubmit} onInput={onInput} noValidate ref={formRef}>
+    /* method="dialog": the post is made by script (onSubmit), so with scripts
+       off there is nothing this form can send. A form with no method submits
+       as a GET, which put the visitor's name, suburb and phone in the address
+       bar and sent nothing (review, 3 Dec 2026). Outside a <dialog> the dialog
+       method does nothing at all, so the fields stay as typed and the line in
+       the <noscript> below tells the visitor to call. */
+    <form className="tform" method="dialog" onSubmit={onSubmit} onInput={onInput} noValidate ref={formRef}>
       {taste && (
         <p className="tform-carried">
           <span>What you told us</span>
@@ -283,6 +289,11 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
         ) : (
           <div className="tform-extra">{extra}</div>
         ))}
+      <noscript>
+        <p className="tform-err">
+          This form can&rsquo;t send from this browser. Call {CONTACT.phone} and we&rsquo;ll book it over the phone.
+        </p>
+      </noscript>
       <div className="tform-actions">
         {/* aria-disabled rather than disabled while sending: a disabled button
             drops keyboard focus to the page body, so after a failed send the

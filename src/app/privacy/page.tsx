@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/site/JsonLd";
 import { breadcrumbJsonLd } from "@/lib/jsonld";
 import { pageOg } from "@/lib/seo";
 import { CONTACT } from "@/content/plates";
+import { FORM_ENDPOINT } from "@/content/booking";
 
 /**
  * PRIVACY (ship audit F1, 3 Dec 2026). A DRAFT, and it says so on the page.
@@ -19,10 +20,20 @@ import { CONTACT } from "@/content/plates";
  * The Resend line rests on Resend's own privacy policy
  * (resend.com/legal/privacy-policy, read 3 Dec 2026), which says it transfers
  * data to the United States and processes it there.
+ *
+ * Three statements were corrected after a review on 3 Dec 2026, and each now
+ * has code under it. "The form will not send without them": BookingForm.tsx
+ * sends nothing at all with scripts off. The flood paragraph: route.ts keeps
+ * each address and the times of its posts, where the page used to say only a
+ * count (change that paragraph and overLimit() together). "Hosted by Vercel"
+ * is false on the GitHub Pages copy, which has no server and whose form never
+ * sends, so that copy carries a visible note saying so (FORM_ENDPOINT is null
+ * there and nowhere else).
  */
 export const metadata: Metadata = {
   title: "Privacy",
-  description: "What the Next Gen Water Systems booking form collects, where it goes, and how to ask about the details we hold.",
+  description:
+    "This page says what the Next Gen Water Systems booking form collects and where it goes. It also says how to ask about the details we hold.",
   alternates: { canonical: "/privacy/" },
   openGraph: pageOg("/privacy/", "Privacy | Next Gen Water Systems"),
 };
@@ -79,6 +90,14 @@ export default function PrivacyPage() {
         </Block>
 
         <Block title="What happens when you press send">
+          {!FORM_ENDPOINT && (
+            <p>
+              <mark className="placeholder">
+                [PREVIEW COPY: this copy of the site has no server, so its booking form does not send. This section
+                describes the copy of the site that runs on Vercel.]
+              </mark>
+            </p>
+          )}
           <p>
             The form sends your details to this website&rsquo;s server. The server puts them into an email and sends it
             through Resend, an email delivery service. This website does not save a copy of your booking anywhere of its
@@ -99,8 +118,9 @@ export default function PrivacyPage() {
             says it transfers data to the United States and processes it there.
           </p>
           <p>
-            To stop the form being flooded, the server counts requests from each network address. The count is kept in
-            the server&rsquo;s memory and is not saved.
+            To stop the form being flooded, the server notes the network address each request comes from and when it
+            arrived. It counts how many came from that address in the last ten minutes. These notes sit in the
+            server&rsquo;s memory and are not saved. The server clears the old ones as new requests arrive.
           </p>
           <p>
             The site is hosted by Vercel.{" "}

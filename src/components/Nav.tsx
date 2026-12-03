@@ -140,14 +140,49 @@ export function Nav() {
     const onDown = (e: PointerEvent) => {
       if (!headRef.current?.contains(e.target as Node)) closeSheet();
     };
+    // a menu that was scrolled on a short screen opens at its top again
+    if (sheetInRef.current) sheetInRef.current.scrollTop = 0;
+    /* Three more ways out, each found by the review of 3 Dec 2026 with the
+       menu open and the page still inert behind it.
+       A wheel or trackpad scrolled the page under the menu: it now closes the
+       menu, as a touch on the page already did. The one wheel that does not is
+       over a menu that is scrolling its own rows, which it does when the
+       screen is shorter than the menu (brand.css).
+       A link outside the sheet (the skip link, from the keyboard) changed the
+       address and moved nothing, because its target was inert: the menu now
+       closes on that click, and the jump's focus lands a frame later
+       (SmoothScroll.tsx, focusTarget waits for it).
+       The sheet only exists at 860 px and under (globals.css). A tablet or a
+       large phone turned sideways, or a window dragged wider, hid it and left
+       the page inert under a menu nobody could see: it now closes when that
+       width is passed. */
+    const onWheel = (e: WheelEvent) => {
+      const rows = sheetInRef.current;
+      if (rows?.contains(e.target as Node) && rows.scrollHeight > rows.clientHeight + 1) return;
+      closeSheet();
+    };
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (a && !sheetInRef.current?.contains(a)) closeSheet();
+    };
+    const narrow = window.matchMedia("(max-width: 860px)");
+    const onWidth = () => {
+      if (!narrow.matches) closeSheet();
+    };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
+    document.addEventListener("wheel", onWheel, { passive: true });
+    document.addEventListener("click", onClick, true);
+    narrow.addEventListener("change", onWidth);
     return () => {
       behind.forEach((el) => {
         el.inert = false;
       });
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("wheel", onWheel);
+      document.removeEventListener("click", onClick, true);
+      narrow.removeEventListener("change", onWidth);
     };
   }, [sheet, closeSheet]);
 
@@ -276,7 +311,9 @@ export function Nav() {
         </div>
 
         <nav id="ng-menu" className={cn("nav-sheet", sheet && "is-open")} aria-label="Menu">
-          <div ref={sheetInRef} className="nav-sheet-in" inert={!sheet}>
+          {/* data-lenis-prevent: the smooth scroller leaves a wheel over the menu
+              alone, so a menu taller than the screen scrolls its own rows */}
+          <div ref={sheetInRef} className="nav-sheet-in" inert={!sheet} data-lenis-prevent>
             {navRoutes.map((r) => (
               <Link
                 key={r.href}

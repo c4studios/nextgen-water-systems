@@ -23,7 +23,7 @@ Indexing is held off by `LAUNCHED = false` in `src/lib/seo.ts`, which drives the
 
 Every performance, health, award and finance figure on the site is a PLACEHOLDER flagged with `*`, pending NATA-accredited certificates. Filtration claims are regulated. Never replace a placeholder with a number that is not on a certificate.
 
-`/privacy/` is a draft. Its `[PLACEHOLDER]` marks show on the page on purpose and wait for the client's answers (who receives bookings, how long they are kept, who handles privacy questions) and for his approval of the wording. Do not remove a mark without the answer in writing, and do not add a sentence the code does not support.
+`/privacy/` is a draft. Its `[PLACEHOLDER]` marks show on the page on purpose and wait for the client's answers (who receives bookings, how long they are kept, who handles privacy questions) and for his approval of the wording. Do not remove a mark without the answer in writing, and do not add a sentence the code does not support. The GitHub Pages copy shows one more mark, `[PREVIEW COPY]`, because that copy has no server and its form never sends. The page's paragraph about network addresses describes `overLimit()` in `src/app/api/booking/route.ts`, so change the two together.
 
 The booking form posts to `/api/booking`, which emails through Resend. With no `RESEND_API_KEY` the route answers 503 and the form tells the visitor to call. On the Pages export there is no route at all, so the form always ends there.
 
