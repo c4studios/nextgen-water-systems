@@ -55,7 +55,7 @@
 import * as THREE from "three";
 import { Bloom, ChromaticAberration, DepthOfField, EffectComposer, N8AO, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
-import { useMemo, type MutableRefObject } from "react";
+import { useMemo, type JSX, type MutableRefObject } from "react";
 import type { Tier } from "@/components/blueprint/quality";
 import { QUALITY } from "@/components/blueprint/quality";
 

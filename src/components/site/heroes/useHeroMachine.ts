@@ -18,7 +18,7 @@ import { wake } from "@/components/machine/sceneWake";
 export const HINT_KEY = "ngw:hero-drag-hint";
 
 /** the machine anchor: the scene fits the cover to this box every frame */
-export function useHeroAnchor(stageRef: RefObject<HTMLElement>) {
+export function useHeroAnchor(stageRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     HERO.mixT = 1;
     const el = stageRef.current;
@@ -65,7 +65,7 @@ export function useHeroAnchor(stageRef: RefObject<HTMLElement>) {
 
 /** Drag to turn, on the window: the canvas is behind the page, and a drag is a
  *  drag only once the pointer has moved, so a tap stays a tap. */
-export function useHeroDrag(stageRef: RefObject<HTMLElement>, onDragged?: () => void) {
+export function useHeroDrag(stageRef: RefObject<HTMLElement | null>, onDragged?: () => void) {
   useEffect(() => {
     let down = false;
     let lastX = 0;

@@ -12,6 +12,10 @@ import { ARTICLES } from "@/content/articles";
  * turning up here. The hero-option previews (/preview/…) are deliberately
  * absent: they are noindex review copies of the home page.
  */
+// Built once, as Next 14 did by default. From Next 15 a static export (the GitHub Pages
+// build) refuses this route unless it says so.
+export const dynamic = "force-static";
+
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
   return [

@@ -11,6 +11,10 @@ import { LAUNCHED } from "@/lib/seo";
  * effective once the site is served from nextgenwatersystems.com.au, the same
  * migration Aqua-Safe already went through.
  */
+// Built once, as Next 14 did by default. From Next 15 a static export (the GitHub Pages
+// build) refuses this route unless it says so.
+export const dynamic = "force-static";
+
 export default function robots(): MetadataRoute.Robots {
   if (!LAUNCHED) {
     return { rules: [{ userAgent: "*", disallow: "/" }] };
