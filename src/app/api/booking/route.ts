@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bookingProblems } from "@/content/booking";
 
 /*
   Water-test booking endpoint.
@@ -165,13 +166,10 @@ export async function POST(req: Request) {
   const quote = clean(body.kind, 12) === "quote";
 
   // Only three things are actually required to call someone back. Asking for
-  // more on a free-test booking costs more enquiries than it saves.
-  const fields: Record<string, string> = {};
-  if (!name) fields.name = "Please tell us your name.";
-  if (!suburb) fields.suburb = "Which suburb are you in?";
-  if (!phone) fields.phone = "A contact number lets us call you back.";
-  // a real Australian number has at least eight digits, even without the area code
-  else if (phone.replace(/\D/g, "").length < 8) fields.phone = "That number looks too short. Please check it.";
+  // more on a free-test booking costs more enquiries than it saves. The form
+  // runs the same check before it sends (content/booking.ts), and shows each
+  // message under its own field.
+  const fields = bookingProblems({ name, suburb, phone });
   if (Object.keys(fields).length) {
     return NextResponse.json(
       { error: "Please check the highlighted fields.", fields },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SIGNS_KEY } from "@/content/signs";
 
 /* what the hero options hand over (components/site/heroes): the answer to
@@ -8,7 +8,10 @@ import { SIGNS_KEY } from "@/content/signs";
 const ASK_KEY = "ngw:ask";
 const SUBURB_KEY = "ngw:suburb";
 import { CONTACT } from "@/content/plates";
-import { FORM_ENDPOINT } from "@/content/booking";
+import { FORM_ENDPOINT, bookingProblems, type BookingField } from "@/content/booking";
+
+type Problems = Partial<Record<BookingField, string>>;
+const FIELD_ORDER: BookingField[] = ["name", "suburb", "phone"];
 
 /*
   The booking form, lifted out of the homepage tail so the water-test page can
@@ -38,6 +41,51 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
   const [ask, setAsk] = useState("");
   const taste = [ask, signs && `noticed ${signs}`, tasteOnly].filter(Boolean).join("; ");
   const suburbRef = useRef<HTMLInputElement>(null);
+
+  // Field problems show under their own field (ship audit F14). The form has
+  // noValidate so the browser's own bubbles stay out of it: they vanish after a
+  // few seconds and a screen reader may never hear them. After a failed submit
+  // the first field with a problem takes focus, once the message is rendered,
+  // so its error is read out with it.
+  const uid = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const loggedRef = useRef<HTMLDivElement>(null);
+  const [problems, setProblems] = useState<Problems>({});
+  const focusFirst = useRef(false);
+  const showProblems = (p: Problems) => {
+    focusFirst.current = true;
+    setProblems(p);
+  };
+  useEffect(() => {
+    if (!focusFirst.current) return;
+    focusFirst.current = false;
+    const first = FIELD_ORDER.find((k) => problems[k]);
+    const el = first && formRef.current?.elements.namedItem(first);
+    if (el instanceof HTMLElement) el.focus();
+  }, [problems]);
+  // the confirmation replaces the form, so focus goes to it rather than
+  // falling back to the top of the page
+  useEffect(() => {
+    if (state === "logged") loggedRef.current?.focus();
+  }, [state]);
+  const errId = (k: BookingField) => `${uid}-${k}-err`;
+  const invalid = (k: BookingField) => (problems[k] ? { "aria-invalid": true, "aria-describedby": errId(k) } : {});
+  const errLine = (k: BookingField) =>
+    problems[k] ? (
+      <p className="tform-field-err" id={errId(k)}>
+        {problems[k]}
+      </p>
+    ) : null;
+  // typing in a field clears its message
+  const onInput = (e: FormEvent<HTMLFormElement>) => {
+    const k = (e.target as HTMLInputElement).name as BookingField;
+    if (problems[k])
+      setProblems((prev) => {
+        const next = { ...prev };
+        delete next[k];
+        return next;
+      });
+  };
 
   useEffect(() => {
     const read = () => {
@@ -75,7 +123,15 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (state === "sending") return;
     const data = Object.fromEntries(new FormData(e.currentTarget).entries()) as Record<string, string>;
+    const found = bookingProblems({ name: data.name?.trim(), suburb: data.suburb?.trim(), phone: data.phone?.trim() });
+    if (Object.keys(found).length) {
+      setState("idle");
+      showProblems(found);
+      return;
+    }
+    setProblems({});
     data.kind = kind;
     // the site check rides along, so the technician knows what he is looking
     // for before he is on site
@@ -99,6 +155,17 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
         setState("logged");
         return;
       }
+      // The route found a field problem the check above did not: show it
+      // under the field, the same way.
+      if (res.status === 422) {
+        const body = (await res.json().catch(() => null)) as { fields?: Problems } | null;
+        const fields = body?.fields && typeof body.fields === "object" ? body.fields : null;
+        if (fields && FIELD_ORDER.some((k) => typeof fields[k] === "string")) {
+          setState("idle");
+          showProblems(fields);
+          return;
+        }
+      }
       // The endpoint exists but could not send (most likely RESEND_API_KEY is
       // not set yet), or it refused the post: 403 cross-site, 413 too large,
       // 415 not JSON, 429 too many in ten minutes. Every one of those gets the
@@ -114,7 +181,7 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
     // least sure about. Say what happens next, in order, and promise nothing
     // about timing that the installer has not agreed to.
     return (
-      <div className="tform-logged" role="status">
+      <div className="tform-logged" role="status" tabIndex={-1} ref={loggedRef}>
         <span className="tform-stamp">Request logged</span>
         <p>
           {kind === "quote"
@@ -138,7 +205,7 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
   }
 
   return (
-    <form className="tform" onSubmit={onSubmit}>
+    <form className="tform" onSubmit={onSubmit} onInput={onInput} noValidate ref={formRef}>
       {taste && (
         <p className="tform-carried">
           <span>What you told us</span>
@@ -146,23 +213,44 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
           <input type="hidden" name="taste" value={taste} />
         </p>
       )}
+      {/* Each message sits outside its label: text inside the label would
+          become part of the field's name. */}
       <div className="tform-grid">
-        <label>
-          <span>Name</span>
-          <input name="name" type="text" autoComplete="name" required placeholder="Jane Citizen" />
-        </label>
-        <label>
-          <span>Suburb</span>
-          <input ref={suburbRef} name="suburb" type="text" autoComplete="address-level2" required placeholder="e.g. Joondalup" />
-        </label>
-        <label>
-          <span>Phone</span>
-          <input name="phone" type="tel" autoComplete="tel" required placeholder="04xx xxx xxx" />
-        </label>
-        <label>
-          <span>Preferred day</span>
-          <input name="day" type="text" placeholder="optional" />
-        </label>
+        <div className="tform-field">
+          <label>
+            <span>Name</span>
+            <input name="name" type="text" autoComplete="name" required placeholder="Jane Citizen" {...invalid("name")} />
+          </label>
+          {errLine("name")}
+        </div>
+        <div className="tform-field">
+          <label>
+            <span>Suburb</span>
+            <input
+              ref={suburbRef}
+              name="suburb"
+              type="text"
+              autoComplete="address-level2"
+              required
+              placeholder="e.g. Joondalup"
+              {...invalid("suburb")}
+            />
+          </label>
+          {errLine("suburb")}
+        </div>
+        <div className="tform-field">
+          <label>
+            <span>Phone</span>
+            <input name="phone" type="tel" autoComplete="tel" required placeholder="04xx xxx xxx" {...invalid("phone")} />
+          </label>
+          {errLine("phone")}
+        </div>
+        <div className="tform-field">
+          <label>
+            <span>Preferred day (optional)</span>
+            <input name="day" type="text" />
+          </label>
+        </div>
       </div>
       {extra &&
         (ask || signs ? (
@@ -180,7 +268,10 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
           <div className="tform-extra">{extra}</div>
         ))}
       <div className="tform-actions">
-        <button className="tform-submit lm" type="submit" disabled={state === "sending"}>
+        {/* aria-disabled rather than disabled while sending: a disabled button
+            drops keyboard focus to the page body, so after a failed send the
+            visitor had to start again from the top */}
+        <button className="tform-submit lm" type="submit" aria-disabled={state === "sending" || undefined}>
           {state === "sending" ? "Sending…" : kind === "quote" ? "Ask for a quote" : "Book your free water test"}
         </button>
         <a className="tform-call" href={`tel:${CONTACT.phone.replace(/\s/g, "")}`}>

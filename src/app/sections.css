@@ -2840,3 +2840,29 @@ mark.placeholder {
     margin-bottom: 26px;
   }
 }
+
+
+/* ---- ship audit of 3 Dec 2026, its fixes ---- */
+/* F14: a booking field with a problem says so under itself, in the same
+   redline as the "didn't send" line. The field's edge turns redline too,
+   except while it has focus, when the accent focus ring wins. */
+.tform-field-err {
+  margin: 7px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--redline);
+}
+.tform input[aria-invalid="true"]:not(:focus-visible) {
+  border-color: var(--redline);
+}
+/* while a request is on its way the button is aria-disabled, which keeps
+   keyboard focus on it; this is the look :disabled had */
+.tform-submit[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: wait;
+}
+/* the confirmation takes focus when it replaces the form; it is not a
+   control, so it does not draw a focus ring */
+.tform-logged:focus {
+  outline: none;
+}
