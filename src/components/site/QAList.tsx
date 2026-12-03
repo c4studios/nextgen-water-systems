@@ -37,7 +37,7 @@ export function QAList({ items, idPrefix, initiallyOpen = 0, className = "" }: {
               id={aid}
               role="region"
               aria-labelledby={qid}
-              {...({ inert: on ? undefined : "" } as Record<string, unknown>)}
+              inert={!on}
             >
               <div className="qs-a">{item.a}</div>
             </div>

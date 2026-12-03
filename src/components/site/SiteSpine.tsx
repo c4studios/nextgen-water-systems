@@ -82,7 +82,7 @@ function Schedule() {
             >
               <div
                 className="sched-detail-in"
-                {...({ inert: on ? undefined : "" } as Record<string, unknown>)}
+                inert={!on}
               >
                 <p>{r.d}</p>
                 <p className="sched-m">

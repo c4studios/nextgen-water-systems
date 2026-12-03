@@ -268,7 +268,7 @@ export function Nav() {
         </div>
 
         <nav id="ng-menu" className={cn("nav-sheet", sheet && "is-open")} aria-label="Menu">
-          <div ref={sheetInRef} className="nav-sheet-in" {...({ inert: sheet ? undefined : "" } as Record<string, unknown>)}>
+          <div ref={sheetInRef} className="nav-sheet-in" inert={!sheet}>
             {navRoutes.map((r) => (
               <Link
                 key={r.href}
