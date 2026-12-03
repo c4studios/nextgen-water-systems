@@ -48,7 +48,9 @@ export function SuburbCheck({ onResult, label = "Check your suburb" }: { onResul
   };
 
   return (
-    <form className="sub-check" onSubmit={check} role="search" aria-label={label}>
+    // a labelled form, without role="search": it checks one suburb against a
+    // list, which is not a site search (ship audit F15)
+    <form className="sub-check" onSubmit={check} aria-label={label}>
       <label className="sub-label" htmlFor={`${id}-in`}>
         {label}
       </label>

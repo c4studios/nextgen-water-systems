@@ -178,6 +178,8 @@ export function Nav() {
   }, []);
 
   const openAt = useCallback((x: number, y: number) => setMenuAt({ x, y }), []);
+  // stable, so the ring's key listener is not torn down on every render
+  const closeRing = useCallback(() => setMenuAt(null), []);
 
   /* Opens the ring under the trigger on a pointer device, and in the thumb
      arc on a phone, same rule as the orb. */
@@ -211,7 +213,10 @@ export function Nav() {
         <div className="nav-pane" aria-hidden="true" />
 
         <div className="wrap nav-bar">
-          <Link className="brand" href="/" data-cursor aria-label="Next Gen Water Systems, home" onClick={() => setSheet(false)}>
+          {/* The link takes its name from the wordmark ("Next Gen Water
+              Systems"). An aria-label of "..., home" did not match the
+              lettering as axe reads it (ship audit F15, WCAG 2.5.3). */}
+          <Link className="brand" href="/" data-cursor onClick={() => setSheet(false)}>
             <Wordmark variant="compact" />
           </Link>
 
@@ -244,12 +249,15 @@ export function Nav() {
               so the ring is one click from every page. The right-click shortcut
               inside the drawing still works and is now a shortcut rather than
               the only way in. */}
+          {/* A disclosure button (ship audit F15): one fixed name, with
+              aria-expanded saying whether the ring is open. */}
           <button
             ref={ringBtnRef}
             className="nav-ring-btn"
             onClick={ringBtnClick}
-            aria-label={menuAt ? "Close menu" : "Open quick menu"}
+            aria-label="Quick menu"
             aria-expanded={!!menuAt}
+            aria-controls={menuAt ? "ng-ring" : undefined}
             data-cursor
           >
             <MenuToggleIcon open={!!menuAt} />
@@ -293,7 +301,14 @@ export function Nav() {
         </nav>
       </header>
 
-      <RadialMenu items={radialItems(home)} open={!!menuAt} at={menuAt} onClose={() => setMenuAt(null)} />
+      <RadialMenu
+        id="ng-ring"
+        items={radialItems(home)}
+        open={!!menuAt}
+        at={menuAt}
+        onClose={closeRing}
+        trigger={ringBtnRef}
+      />
     </>
   );
 }
