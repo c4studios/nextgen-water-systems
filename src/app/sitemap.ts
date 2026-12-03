@@ -32,5 +32,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "yearly" as const,
       priority: 0.6,
     })),
+    // not in ROUTES, which also builds the nav: it is linked from the footer
+    // line and under the booking form instead
+    { url: `${SITE_ORIGIN}/privacy/`, changeFrequency: "yearly", priority: 0.3 },
   ];
 }

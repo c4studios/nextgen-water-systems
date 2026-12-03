@@ -2866,6 +2866,30 @@ mark.placeholder {
 .tform-logged:focus {
   outline: none;
 }
+/* F1: the collection notice under the booking form, set like the line above
+   it, and the privacy link in the footer line. Both links are underlined,
+   since they share their text's colour. */
+.tform-privacy {
+  margin: 8px 0 0;
+  max-width: 56ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.tform-privacy a,
+.sfoot-privacy {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.tform-privacy a:hover,
+.sfoot-privacy:hover {
+  color: var(--accent);
+}
+.privacy-draft {
+  margin: 0 0 clamp(30px, 5vh, 48px);
+}
 /* F15: the quick menu's keyboard links, one over each glyph. They are
    invisible and let the pointer through to the drawn wedge; a focused one
    draws the site's accent ring round its glyph, and its wedge lights as it

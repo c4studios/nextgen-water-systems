@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SIGNS_KEY } from "@/content/signs";
 
@@ -282,6 +283,11 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
         {kind === "quote"
           ? "We call you to talk it through and agree a day for the free test the quote follows."
           : "We call you to agree a day. The test is free, and nothing follows it unless you ask."}
+      </p>
+      {/* the collection notice (ship audit F1): one line, linking to the page
+          that says where the details go */}
+      <p className="tform-privacy">
+        We use these details to call you back. <Link href="/privacy/">How we handle your details</Link>
       </p>
       {state === "error" && (
         <p className="tform-err" role="alert">
