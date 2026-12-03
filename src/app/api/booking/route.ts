@@ -5,11 +5,12 @@ import { bookingProblems } from "@/content/booking";
   Water-test booking endpoint.
 
   Runs on Vercel as a serverless function, which is the reason this project
-  left static export. The booking form previously had no endpoint at all: submit
-  composed a prefilled mailto and handed the visitor to their mail app. That
-  works and it was never a dead button, but it loses people at the one step the
-  whole site exists to get them through, and it gives Aaron no record of an
-  enquiry that never got sent.
+  left static export. The booking form first had no endpoint at all: submit
+  composed a prefilled email and handed the visitor to their mail app. That
+  loses people at the one step the whole site exists to get them through, and
+  it leaves the business no record of an enquiry that never got sent. The form
+  no longer composes an email anywhere: when this route cannot send, the form
+  says so and gives the phone number (components/site/BookingForm.tsx).
 
   Same shape as the Aqua-Safe enquiry route, deliberately: one pattern, one set
   of env vars, one thing to debug at 6pm on a Friday.
@@ -36,8 +37,8 @@ type Payload = {
   taste?: unknown;
   /** "test" (the default) or "quote" */
   kind?: unknown;
-  /** honeypot — real users never see or fill this */
-  company?: unknown;
+  /** the trap field: no visitor sees or reaches it (BookingForm.tsx) */
+  comments?: unknown;
 };
 
 const clean = (v: unknown, max: number): string =>
@@ -155,8 +156,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  // Bot tripped the honeypot — accept silently, send nothing.
-  if (clean(body.company, 200)) return NextResponse.json({ ok: true });
+  // The trap field is filled, so a form-filling bot sent this. Refused, and
+  // nothing is emailed. It is a refusal and not a quiet 200 on purpose: if a
+  // browser extension ever filled the field for a real person, a 200 would
+  // show them "Request logged" over a booking nobody received. A refusal shows
+  // them the phone number.
+  if (clean(body.comments, 200)) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
 
   const name = clean(body.name, 120);
   const suburb = clean(body.suburb, 120);
@@ -179,9 +186,9 @@ export async function POST(req: Request) {
 
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
-    // Not wired yet (local dev, or the env var is missing on the host). The
-    // client falls back to the mailto compose on a non-2xx, so the visitor
-    // still gets through.
+    // Not wired yet (local dev, or the env var is missing on the host). On any
+    // non-2xx the form tells the visitor it did not send and gives the phone
+    // number, so they still get through.
     console.error("[booking] RESEND_API_KEY is not set, cannot send.");
     return NextResponse.json(
       { error: "The form isn't connected yet." },

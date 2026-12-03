@@ -2866,6 +2866,11 @@ mark.placeholder {
 .tform-logged:focus {
   outline: none;
 }
+/* F3: the booking form's trap field. Never shown, whatever else styles the
+   form's children (the `hidden` attribute alone loses to any display rule). */
+.tform-trap {
+  display: none !important;
+}
 /* F1: the collection notice under the booking form, set like the line above
    it, and the privacy link in the footer line. Both links are underlined,
    since they share their text's colour. */

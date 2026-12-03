@@ -2,7 +2,7 @@
   "name": "nextgen-water-systems",
   "version": "0.1.0",
   "private": true,
-  "description": "Next Gen Water Systems — premium home water filtration (concept/demo, C4 Studios). Placeholder content.",
+  "description": "Next Gen Water Systems, Perth whole-home water filtration. Client site by C4 Studios. Performance figures on it are marked placeholders until test certificates arrive.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

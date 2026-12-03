@@ -16,8 +16,9 @@ const FIELD_ORDER: BookingField[] = ["name", "suburb", "phone"];
 
 /*
   The booking form, lifted out of the homepage tail so the water-test page can
-  carry the same one. POSTs to FORM_ENDPOINT when it is configured, and composes
-  a prefilled email until then, so the button is never dead.
+  carry the same one. POSTs to FORM_ENDPOINT when there is one. When there is
+  not, or the post fails, it says so and gives the phone number, so the button
+  is never dead.
 */
 
 type SubmitState = "idle" | "sending" | "logged" | "error";
@@ -214,6 +215,20 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
           <input type="hidden" name="taste" value={taste} />
         </p>
       )}
+      {/* A TRAP FOR FORM-FILLING BOTS (ship audit F3). No visitor sees or
+          reaches this field, and the route refuses any post that fills it. It
+          is display:none, which keeps it out of the tab order and away from
+          screen readers. Two things keep browser autofill out of it: Chromium
+          skips a field that cannot take focus, and the name is one no address
+          book fills (`company`, the usual name for a trap, is one autofill
+          does fill). Neither was tested in Safari or Firefox, which is why
+          the route refuses a filled trap out loud instead of dropping it. */}
+      <div className="tform-trap" hidden>
+        <label>
+          Leave this field empty
+          <input name="comments" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+        </label>
+      </div>
       {/* Each message sits outside its label: text inside the label would
           become part of the field's name. */}
       <div className="tform-grid">
