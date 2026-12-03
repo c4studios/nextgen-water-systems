@@ -160,6 +160,24 @@ export async function precompile(gl: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // that mount's task
   await breathe();
   let sent = !gone();
+  // Every kind's proxy is drawn once here, before any of the scene's programs
+  // is queued. A proxy's first draw asks three for its uniforms, and that
+  // question waits until the GPU process has linked the proxy's own small
+  // program. Asked later, it waited behind everything queued ahead of it: 294 ms
+  // in one task after 31 programs, on Lighthouse's phone test (3 Dec 2026,
+  // .claude/capture/out/me/waits.mjs). Asked first, each wait is one small link.
+  // The main thread is given back after each, so no two share a task.
+  if (sent) {
+    for (const [kind] of batches) {
+      arm(kind, into[0]);
+      gl.setRenderTarget(was);
+      await breathe();
+      if (gone()) {
+        sent = false;
+        break;
+      }
+    }
+  }
   if (sent) {
     try {
       let since = performance.now();
