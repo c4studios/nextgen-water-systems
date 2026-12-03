@@ -38,7 +38,7 @@ export default function QuestionsPage() {
         photoAlt="A plain glass of water standing on a dark benchtop beside a draining rack, window light from the left"
         photoNote="Visualisation, not a photograph of a Next Gen home."
       >
-        <QAList items={QA} idPrefix="qa" className="qa-list" />
+        <QAList items={QA} idPrefix="qa" className="qa-list" level={2} />
         <script
           type="application/ld+json"
           // eslint-disable-next-line react/no-danger

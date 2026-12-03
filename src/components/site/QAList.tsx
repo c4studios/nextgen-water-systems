@@ -16,8 +16,27 @@ import { useState, type ReactNode } from "react";
  */
 export type QA = { q: string; a: ReactNode };
 
-export function QAList({ items, idPrefix, initiallyOpen = 0, className = "" }: { items: QA[]; idPrefix: string; initiallyOpen?: number | null; className?: string }) {
+/**
+ * `level` is the heading level of each question. On the home page the list
+ * sits under the section's h2, so the questions are h3. On /questions/ they
+ * come straight after the page's h1, so they are h2 there; h3 skipped a level
+ * (ship audit F13). Both levels share one style, so the look does not change.
+ */
+export function QAList({
+  items,
+  idPrefix,
+  initiallyOpen = 0,
+  className = "",
+  level = 3,
+}: {
+  items: QA[];
+  idPrefix: string;
+  initiallyOpen?: number | null;
+  className?: string;
+  level?: 2 | 3;
+}) {
   const [open, setOpen] = useState<number | null>(initiallyOpen);
+  const Q = level === 2 ? "h2" : "h3";
   return (
     <div className={`qs-list ${className}`.trim()}>
       {items.map((item, i) => {
@@ -26,12 +45,12 @@ export function QAList({ items, idPrefix, initiallyOpen = 0, className = "" }: {
         const aid = `${idPrefix}-a-${i}`;
         return (
           <div key={item.q} className={`qs-item${on ? " is-open" : ""}`}>
-            <h3 className="qs-q">
+            <Q className="qs-q">
               <button type="button" aria-expanded={on} aria-controls={aid} id={qid} onClick={() => setOpen(on ? null : i)}>
                 <span>{item.q}</span>
                 <i aria-hidden="true" />
               </button>
-            </h3>
+            </Q>
             <div
               className="qs-a-wrap"
               id={aid}
