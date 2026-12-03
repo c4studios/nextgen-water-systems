@@ -42,6 +42,80 @@ type Payload = {
 const clean = (v: unknown, max: number): string =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
 
+/* ---- abuse controls (ship audit F3, 3 Dec 2026) ----
+   The form only ever posts a few hundred bytes of JSON from this site's own
+   pages, so anything else is refused before the body is parsed. */
+
+/** The booking JSON is a few hundred bytes. 10 KB leaves room and no more. */
+const MAX_BODY = 10 * 1024;
+
+/**
+ * A cross-site page can make a visitor's browser post here without a preflight
+ * by sending text/plain, so a present Origin must name this site's own host.
+ * A request with no Origin at all (curl, a server) is let through to the other
+ * checks: it is not a browser being used against its owner.
+ */
+function crossSite(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  const host = req.headers.get("host");
+  try {
+    return !host || new URL(origin).host !== host;
+  } catch {
+    return true; // "null" or garbage
+  }
+}
+
+/* Rate limit: five posts per ten minutes per client address.
+   BEST EFFORT, PER SERVER INSTANCE. The counts live in this function's memory,
+   so each Vercel instance keeps its own, and a cold start forgets them. It
+   stops one visitor or one script hammering a warm instance, which is the
+   common case for a small site. A shared limit needs a store (KV) or a Vercel
+   Firewall rule, which is a project setting, not code. */
+const WINDOW_MS = 10 * 60 * 1000;
+const LIMIT = 5;
+const hits = new Map<string, number[]>();
+
+/** Vercel overwrites x-forwarded-for with the visitor's public address, so the
+ *  caller cannot set it there (vercel.com/docs/headers/request-headers). */
+function clientKey(req: Request): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  return (fwd && fwd.split(",")[0].trim()) || req.headers.get("x-real-ip") || "unknown";
+}
+
+/** Records this post and says whether the address is over the limit. */
+function overLimit(key: string, now = Date.now()): boolean {
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+  recent.push(now);
+  hits.set(key, recent);
+  // keep the map from growing without end on a long-lived instance
+  if (hits.size > 1000) {
+    for (const [k, times] of hits) if (times.every((t) => now - t >= WINDOW_MS)) hits.delete(k);
+  }
+  return recent.length > LIMIT;
+}
+
+/** Reads the body up to `max` bytes. Null means it was larger. */
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  const declared = Number(req.headers.get("content-length") || 0);
+  if (declared > max) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 const escapeHtml = (s: string): string =>
   s
     .replace(/&/g, "&amp;")
@@ -51,9 +125,31 @@ const escapeHtml = (s: string): string =>
     .replace(/'/g, "&#39;");
 
 export async function POST(req: Request) {
+  if (crossSite(req)) {
+    return NextResponse.json({ error: "Requests from other sites are not accepted." }, { status: 403 });
+  }
+  const type = (req.headers.get("content-type") || "").toLowerCase();
+  if (!type.startsWith("application/json")) {
+    return NextResponse.json({ error: "Send the form as JSON." }, { status: 415 });
+  }
+  // counted after the two checks above, so a page on another site cannot use
+  // up a visitor's allowance by posting from their browser
+  if (overLimit(clientKey(req))) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a few minutes, or call us." },
+      { status: 429, headers: { "Retry-After": String(WINDOW_MS / 1000) } },
+    );
+  }
+  const raw = await readCapped(req, MAX_BODY);
+  if (raw === null) {
+    return NextResponse.json({ error: "That request is too large." }, { status: 413 });
+  }
+
   let body: Payload;
   try {
-    body = (await req.json()) as Payload;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    body = parsed as Payload;
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
@@ -74,6 +170,8 @@ export async function POST(req: Request) {
   if (!name) fields.name = "Please tell us your name.";
   if (!suburb) fields.suburb = "Which suburb are you in?";
   if (!phone) fields.phone = "A contact number lets us call you back.";
+  // a real Australian number has at least eight digits, even without the area code
+  else if (phone.replace(/\D/g, "").length < 8) fields.phone = "That number looks too short. Please check it.";
   if (Object.keys(fields).length) {
     return NextResponse.json(
       { error: "Please check the highlighted fields.", fields },

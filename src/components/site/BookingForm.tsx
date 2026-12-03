@@ -100,7 +100,9 @@ export function BookingForm({ kind = "test", extra }: { kind?: BookingKind; extr
         return;
       }
       // The endpoint exists but could not send (most likely RESEND_API_KEY is
-      // not set yet): the phone number is the fallback.
+      // not set yet), or it refused the post: 403 cross-site, 413 too large,
+      // 415 not JSON, 429 too many in ten minutes. Every one of those gets the
+      // same "didn't send, call us" line, because the phone always works.
       handOff();
     } catch {
       handOff();
