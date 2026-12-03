@@ -7,10 +7,11 @@ import { Michroma } from "next/font/google";
  *   premium-engineering register; deliberately not Aqua Safe's Clash Display).
  * - Hanken Grotesk — body (shared sibling DNA, humanist readability).
  * Geist Mono set engineering figures in the drawing-set world. Nothing on the
- * white launch page is set in a monospace (DESIGN.md, the Two Faces Rule), and
- * its variable on <html> was what made --font-mono resolve to a monospace for
- * the placeholder mark, so the layout no longer applies it. The declaration
- * stays for /dev pages that may still want it.
+ * white launch page is set in a monospace (DESIGN.md, the Two Faces Rule), so
+ * its declaration came out on 3 Dec 2026: next/font was still preloading both
+ * of its files on every page, about 20 KB nobody used (ship audit F18).
+ * --font-mono now resolves to the body face (world.css). The woff2 files are
+ * still in ./fonts if a page ever needs them back.
  */
 export const satoshi = localFont({
   src: [
@@ -30,16 +31,6 @@ export const hanken = localFont({
   variable: "--font-hanken",
   display: "swap",
   fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
-});
-
-export const geistMono = localFont({
-  src: [
-    { path: "./fonts/GeistMono-Regular.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/GeistMono-Medium.woff2", weight: "500", style: "normal" },
-  ],
-  variable: "--font-mono",
-  display: "swap",
-  fallback: ["ui-monospace", "monospace"],
 });
 
 /**

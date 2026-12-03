@@ -16,10 +16,15 @@ import { ROUTES } from "@/content/site";
  * not in this set. The drawing register makes the apology unnecessary, and the
  * sheet index doubles as the way back.
  */
+/* One robots tag and no canonical (ship audit F23). Next writes its own
+   noindex on a not-found page, so this page sets none of its own (null also
+   drops the layout's). The layout's canonical pointed at the home page, which
+   is wrong for an address that does not exist. */
 export const metadata: Metadata = {
   title: "Page not found",
   description: "There is no page at that address.",
-  robots: { index: false, follow: true },
+  robots: null,
+  alternates: { canonical: null },
 };
 
 export default function NotFound() {

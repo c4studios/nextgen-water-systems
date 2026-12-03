@@ -1,7 +1,7 @@
 # NextGen Water Systems
 
 Client site for Next Gen Water Systems, Perth whole-home water filtration. Brain `client_id`: `nextgen`. IN PROGRESS. Aqua-Safe Plumbing (`aquasafe`, same owner) are the installers and the site links there.
-Next.js 14, App Router, TypeScript, React Three Fiber, GSAP. pnpm.
+Next.js 16 (App Router, Turbopack), React 19, TypeScript, React Three Fiber 9, GSAP. pnpm.
 
 ## The brain
 The C4 business database is Cloudflare D1, id `8bb6ab46-8e88-47f8-adff-16316dd2f03e` (MCP tool `d1_database_query`).
@@ -23,9 +23,13 @@ Indexing is held off by `LAUNCHED = false` in `src/lib/seo.ts`, which drives the
 
 Every performance, health, award and finance figure on the site is a PLACEHOLDER flagged with `*`, pending NATA-accredited certificates. Filtration claims are regulated. Never replace a placeholder with a number that is not on a certificate.
 
-`README.md` still calls this a concept exported to GitHub Pages. The Vercel target and the booking API were added 26 Aug 2026. Trust the config over the README.
+`/privacy/` is a draft. Its `[PLACEHOLDER]` marks show on the page on purpose and wait for the client's answers (who receives bookings, how long they are kept, who handles privacy questions) and for his approval of the wording. Do not remove a mark without the answer in writing, and do not add a sentence the code does not support. The GitHub Pages copy shows one more mark, `[PREVIEW COPY]`, because that copy has no server and its form never sends. The page's paragraph about network addresses describes `overLimit()` in `src/app/api/booking/route.ts`, so change the two together.
 
-`.gitignore` has an uncommitted line adding `.vercel`. Commit it on its own; do not sweep it into other work.
+The booking form posts to `/api/booking`, which emails through Resend. With no `RESEND_API_KEY` the route answers 503 and the form tells the visitor to call. On the Pages export there is no route at all, so the form always ends there.
+
+`main` is not the newest look. Until the 3 Dec 2026 pull request merges, the live site runs the 19 Sep scene: the 2 Nov studio-lighting pass sat unmerged on `look/studio-photograph`, and the 3 Dec graphics are on `look/3d-scroll-graphics` on top of it. Compare against the live URL, not against a local branch, before calling anything "what is live".
+
+The scene keeps its record in `DESIGN.md` under "The Machine (signature)". Read it before touching `src/components/machine/`: the blacks, the set greys and the hero's white are measured values.
 
 ## Standing rules that bite here
 Never fabricate a testimonial, review or figure. Use a visible `[PLACEHOLDER]` marker instead.

@@ -2,32 +2,30 @@
   "name": "nextgen-water-systems",
   "version": "0.1.0",
   "private": true,
-  "description": "Next Gen Water Systems — premium home water filtration (concept/demo, C4 Studios). Placeholder content.",
+  "description": "Next Gen Water Systems, Perth whole-home water filtration. Client site by C4 Studios. Performance figures on it are marked placeholders until test certificates arrive.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-    "lint": "next lint"
+    "start": "next start"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
-    "@react-three/drei": "^9.114.0",
-    "@react-three/fiber": "^8.17.0",
-    "@react-three/postprocessing": "^2.16.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
     "gsap": "^3.13.0",
     "lenis": "^1.1.14",
     "n8ao": "^2.0.1",
-    "next": "^14.2.5",
-    "ogl": "^1.0.0",
+    "next": "^16.4.5",
     "postprocessing": "^6.39.5",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
     "three": "^0.169.0"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/three": "^0.185.0",
     "autoprefixer": "^10.4.19",
     "opentype.js": "^2.0.0",
@@ -38,7 +36,8 @@
   "packageManager": "pnpm@9.15.9",
   "pnpm": {
     "overrides": {
-      "@types/three": "0.185.0"
+      "@types/three": "0.185.0",
+      "cross-spawn@<7.1.0": "^7.1.2"
     }
   }
 }

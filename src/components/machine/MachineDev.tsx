@@ -11,8 +11,8 @@
  * ?service=1                    bowls unscrewed and set down, cartridges hanging
  * ?yaw=<radians>                turns the whole machine (the hero's rest pose is -0.3)
  * ?pos=x,y,z&tgt=x,y,z&fov=n    camera overrides for stills
- * ?post=1                       the page's own lens chain (AO, focus, bloom, vignette, grain), for stills
- * ?nglens=ao,vig                 with ?post=1: only these parts of it (ao,dof,bloom,ca,vig,grain); all of it otherwise
+ * ?post=1                       the page's own lens (the studio photograph: occlusion, tone mapping), for stills
+ * ?nglens=ao,vig                 with ?post=1: these parts of the lens instead (ao,dof,bloom,ca,vig,grain; all; none)
  * ?hero=1                       the hero's palette: the white set, and the lens chain driven to nothing,
  *                               so a still cut here drops straight onto the white page
  *
@@ -190,7 +190,7 @@ export function MachineDev() {
         <Driver h={h} params={params} />
         {heroSet && <HeroPalette refs={{ vig, grain, bloom }} />}
         {post ? (
-          <PostChain tier="high" lens={params.get("nglens") ?? "all"} focus={focus} refs={{ vig: vig as never, grain: grain as never, bloom: bloom as never }} />
+          <PostChain tier="high" lens={params.get("nglens")} focus={focus} refs={{ vig: vig as never, grain: grain as never, bloom: bloom as never }} />
         ) : (
           ao && (
             <EffectComposer multisampling={4}>

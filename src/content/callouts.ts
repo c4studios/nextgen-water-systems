@@ -47,7 +47,7 @@ const X2 = 15.5;
 export const CALLOUTS: Callout[] = [
   // the machine, uncovered
   { id: "gauges", at: [12.4, 69.3, -1.6], text: "Two pressure gauges, stainless steel and glass", a: 0.204, b: 0.246, side: "r", d: 0 },
-  { id: "brass", at: [7.75, 57.6, 1.9], text: "Brass connectors, housing to housing", a: 0.204, b: 0.246, side: "r", d: 1 },
+  { id: "brass", at: [7.75, 57.6, 2.4], text: "Brass connectors, housing to housing", a: 0.204, b: 0.246, side: "r", d: 1 },
   { id: "frame", at: [25.75, 3, 9.6], text: "Steel frame and top plate", a: 0.204, b: 0.246, side: "r", d: 2 },
   // stage 1, in section (copy on the left, tags to the right)
   { id: "s1-outer", at: onCut(X0, 5.135, 46, 1), text: "Coarse outer layer", a: 0.372, b: 0.448, side: "r", d: 0 },

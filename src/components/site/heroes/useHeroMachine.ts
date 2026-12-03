@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import { HERO, HERO_OPEN_EVENT } from "@/components/blueprint/heroState";
+import { wake } from "@/components/machine/sceneWake";
 
 /**
  * WHAT EVERY HERO SHARES WITH THE MACHINE.
@@ -17,7 +18,7 @@ import { HERO, HERO_OPEN_EVENT } from "@/components/blueprint/heroState";
 export const HINT_KEY = "ngw:hero-drag-hint";
 
 /** the machine anchor: the scene fits the cover to this box every frame */
-export function useHeroAnchor(stageRef: RefObject<HTMLElement>) {
+export function useHeroAnchor(stageRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     HERO.mixT = 1;
     const el = stageRef.current;
@@ -27,11 +28,19 @@ export function useHeroAnchor(stageRef: RefObject<HTMLElement>) {
       const r = el.getBoundingClientRect();
       const vw = window.innerWidth || 1;
       const vh = window.innerHeight || 1;
-      HERO.visible = r.bottom > 0 && r.top < vh && r.height > 0;
-      HERO.cx = (r.left + r.width / 2) / vw;
-      HERO.cy = (r.top + r.height / 2) / vh;
-      HERO.ch = r.height / vh;
-      HERO.cw = r.width / vw;
+      const visible = r.bottom > 0 && r.top < vh && r.height > 0;
+      const cx = (r.left + r.width / 2) / vw;
+      const cy = (r.top + r.height / 2) / vh;
+      const ch = r.height / vh;
+      const cw = r.width / vw;
+      // the scene draws on demand (machine/sceneWake.ts): a box that moved,
+      // for whatever reason, is a frame the scene has to draw
+      if (visible !== HERO.visible || cx !== HERO.cx || cy !== HERO.cy || ch !== HERO.ch || cw !== HERO.cw) wake();
+      HERO.visible = visible;
+      HERO.cx = cx;
+      HERO.cy = cy;
+      HERO.ch = ch;
+      HERO.cw = cw;
     };
     // measured every frame: a scroll or a resize moves the box, but so does a
     // web font swapping in above it on a phone, which fires no event at all.
@@ -56,7 +65,7 @@ export function useHeroAnchor(stageRef: RefObject<HTMLElement>) {
 
 /** Drag to turn, on the window: the canvas is behind the page, and a drag is a
  *  drag only once the pointer has moved, so a tap stays a tap. */
-export function useHeroDrag(stageRef: RefObject<HTMLElement>, onDragged?: () => void) {
+export function useHeroDrag(stageRef: RefObject<HTMLElement | null>, onDragged?: () => void) {
   useEffect(() => {
     let down = false;
     let lastX = 0;
@@ -145,4 +154,5 @@ export function lightHousing(k: number | null, open = true) {
     window.dispatchEvent(new CustomEvent(HERO_OPEN_EVENT));
   }
   HERO.hot = k;
+  wake();
 }

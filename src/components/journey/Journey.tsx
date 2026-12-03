@@ -41,6 +41,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { gsap, ScrollTrigger } from "@/lib/gsap";
 import { scrollToY } from "@/lib/providers/SmoothScroll";
 import { HERO, JOURNEY_HOVER, STAGE_RIDE } from "@/components/blueprint/heroState";
+import { wake } from "@/components/machine/sceneWake";
 import { JOURNEY_ID, PHONE_CUT, isMobileCut, journeyEndY, journeyProgress, journeyY, unmapWide } from "@/components/blueprint/journeyMap";
 import { useReducedMotion } from "@/lib/useReducedMotion";
 import { RAIL_STOPS, STORY_BEATS, type RailStop } from "@/content/journeyStory";
@@ -49,10 +50,29 @@ import { EMPTY_TOLD, TOLD_EVENTS, readTold, toldLine, toldStages, type Told } fr
 
 const MachineStage = dynamic(() => import("@/components/machine/MachineStage"), { ssr: false });
 
+/** Asks for a WebGL 2 context on a spare canvas, and asks the browser to close
+ *  it again at once (WEBGL_lose_context, where the browser has it).
+ *  Left open, it was closed whenever the browser next collected garbage, and
+ *  closing a context waits for the graphics process to finish what it has
+ *  queued. On most loads that moment fell while the scene's shader programs
+ *  were being built: one task of about 0.3 s with no script in it, which is
+ *  what Lighthouse's phone test listed as its longest (a Chrome trace named
+ *  it, 3 Dec 2026, .claude/capture/out/me/trace.mjs). Closed here, before the
+ *  scene's own context exists, it has none of the scene's work to wait behind.
+ *  WebGL 2 only, because three draws with nothing older. Until 3 Dec 2026
+ *  this test also said yes to WebGL 1: the renderer then threw, and the page's
+ *  error screen replaced the whole home page (found in review, and reproduced
+ *  by withholding WebGL 2 in .claude/capture/out/me/probe.mjs). */
 function hasWebGL(): boolean {
   try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    try {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      // the context was made, so the answer is yes whether or not it closed
+    }
+    return true;
   } catch {
     return false;
   }
@@ -145,7 +165,15 @@ export function Journey() {
   }, []);
 
   useEffect(() => {
-    if (reduced) {
+    // useReducedMotion answers false until its own effect has run, which is
+    // one render too late: by then this effect had already mounted the scene,
+    // and a visitor who asked for reduced motion downloaded the whole 3D
+    // engine (565 KiB gzipped) and opened a WebGL context for a scene they
+    // were never shown (ship audit, 3 Dec 2026). So the setting is read here
+    // as well, before anything is mounted. The hook still brings the change
+    // if the visitor flips the setting while the page is open.
+    const still = reduced || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) {
       setWebgl(false);
       return;
     }
@@ -370,6 +398,9 @@ export function Journey() {
     const root = rootRef.current;
     if (!root || !webgl) return;
     let raf = 0;
+    // what the scene last drew from: it draws on demand once settled
+    // (machine/sceneWake.ts), so a change here is what asks it for a frame
+    const seen = { p: NaN, y: NaN, mixT: NaN, mix: NaN };
     const loop = () => {
       raf = requestAnimationFrame(loop);
       const vh = window.innerHeight;
@@ -392,6 +423,17 @@ export function Journey() {
       } else {
         if (dt < CUT_OUT_MS + CUT_IN_MS) dip = (dt - CUT_OUT_MS) / CUT_IN_MS;
         u3d.current = pScroll.current;
+      }
+      // the journey scalar (scrubbed, so it keeps easing after the scroll
+      // stops), the scroll itself (the entrance ride and the hero's box read
+      // it) and the owner: any change and the scene draws the next frame
+      const sy = window.scrollY;
+      if (u3d.current !== seen.p || sy !== seen.y || HERO.mixT !== seen.mixT || HERO.mix !== seen.mix) {
+        seen.p = u3d.current;
+        seen.y = sy;
+        seen.mixT = HERO.mixT;
+        seen.mix = HERO.mix;
+        wake();
       }
       const wrap = canvasWrapRef.current;
       if (wrap) {
