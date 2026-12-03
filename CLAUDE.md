@@ -23,7 +23,9 @@ Indexing is held off by `LAUNCHED = false` in `src/lib/seo.ts`, which drives the
 
 Every performance, health, award and finance figure on the site is a PLACEHOLDER flagged with `*`, pending NATA-accredited certificates. Filtration claims are regulated. Never replace a placeholder with a number that is not on a certificate.
 
-`README.md` still calls this a concept exported to GitHub Pages. The Vercel target and the booking API were added 26 Aug 2026. Trust the config over the README.
+`/privacy/` is a draft. Its `[PLACEHOLDER]` marks show on the page on purpose and wait for the client's answers (who receives bookings, how long they are kept, who handles privacy questions) and for his approval of the wording. Do not remove a mark without the answer in writing, and do not add a sentence the code does not support.
+
+The booking form posts to `/api/booking`, which emails through Resend. With no `RESEND_API_KEY` the route answers 503 and the form tells the visitor to call. On the Pages export there is no route at all, so the form always ends there.
 
 `main` is not the newest look. Until the 3 Dec 2026 pull request merges, the live site runs the 19 Sep scene: the 2 Nov studio-lighting pass sat unmerged on `look/studio-photograph`, and the 3 Dec graphics are on `look/3d-scroll-graphics` on top of it. Compare against the live URL, not against a local branch, before calling anything "what is live".
 

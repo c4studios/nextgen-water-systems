@@ -193,6 +193,46 @@ function ClearedContactShadows(props: React.ComponentProps<typeof ContactShadows
  *  the old one (C4-main/_ngallocst.mjs, 2 Nov 2026) */
 const FLOOR_BLUR: [number, number] = [420, 160];
 
+/** THE SET THE ENVIRONMENT IS DRAWN FROM, as one element made once. drei's
+ *  Environment draws its cube again whenever its children change identity, and
+ *  JSX written inline is a new element on every render. So every re-render of
+ *  the stage (an answer tapped in the hero, each edge of the journey) drew the
+ *  cube again at 512, and the next standard material drawn converted it again
+ *  (PMREM). During the sliced start-up that conversion landed inside a clipped
+ *  batch and built a program for no clipping planes (review, 3 Dec 2026:
+ *  precompile.ts). Nothing in the set depends on state, so it is drawn at
+ *  mount and after a restored context, and at no other time. */
+const ENV_SET = (
+  <>
+    {/* THE ROOM. Between the softboxes the environment used to be black,
+        so the metals mirrored a void the picture does not have: the set
+        the visitor sees is a light grey sweep. A dim grey room behind the
+        lights gives every reflection something of the studio in it, and
+        the copper and the stainless read as standing in it. */}
+    <mesh scale={600}>
+      <sphereGeometry args={[1, 32, 16]} />
+      <meshBasicMaterial color={ENV_ROOM} side={THREE.BackSide} toneMapped={false} />
+    </mesh>
+    {/* the overhead softbox: the broad sheen on the lid, the plate and the heads */}
+    <Lightformer form="rect" position={[0, 170, 30]} rotation-x={-Math.PI / 2} scale={[200, 120, 1]} intensity={1.1} color="#fbf8f2" />
+    {/* the key softbox, front-left */}
+    <Lightformer form="rect" position={[-120, 70, 160]} target={[0, 35, 0]} scale={[64, 190, 1]} intensity={4.6} color="#fdfbf7" />
+    {/* a big, dim wash behind the camera, so the flat faces carry a gradient and not a flat grey */}
+    <Lightformer form="rect" position={[40, 110, 240]} target={[0, 30, 0]} scale={[260, 110, 1]} intensity={0.55} color="#f7f7f5" />
+    {/* a narrow, bright strip in front, high: a line of light along every bend of the cover */}
+    <Lightformer form="rect" position={[0, 150, 170]} target={[0, 40, 0]} scale={[220, 7, 1]} intensity={6} color="#ffffff" />
+    {/* the fill card, right */}
+    <Lightformer form="rect" position={[170, 40, 70]} target={[0, 35, 0]} scale={[90, 140, 1]} intensity={0.7} color="#eef1f4" />
+    {/* two tall strips behind, left and right: the long highlights down the bowls */}
+    <Lightformer form="rect" position={[-160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={4.5} color="#ffffff" />
+    <Lightformer form="rect" position={[160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={3.8} color="#ffffff" />
+    {/* a low strip on the left, for a second, lower highlight on the curves */}
+    <Lightformer form="rect" position={[-170, 10, 20]} target={[0, 30, 0]} scale={[16, 120, 1]} intensity={1.6} color="#ffffff" />
+    {/* the floor bounce, dim */}
+    <Lightformer form="rect" position={[0, -70, 60]} rotation-x={Math.PI / 2} scale={[180, 100, 1]} intensity={0.2} color="#cfcfcd" />
+  </>
+);
+
 /** how many times a lost context has come back. The environment is drawn
  *  once, at mount, into a render target, and a restored context has nothing
  *  in it: the cover and the metals came back flat grey on every build (C4-main
@@ -266,32 +306,7 @@ export function Studio({ shadows = true, reflect = true, contact = true, soft = 
       <directionalLight position={[110, 120, -170]} intensity={2.6} color="#ffffff" />
       <directionalLight position={[-150, 90, -120]} intensity={1.7} color="#f4f6f8" />
       <Environment key={restores} resolution={512} frames={1} environmentIntensity={1}>
-        {/* THE ROOM. Between the softboxes the environment used to be black,
-            so the metals mirrored a void the picture does not have: the set
-            the visitor sees is a light grey sweep. A dim grey room behind the
-            lights gives every reflection something of the studio in it, and
-            the copper and the stainless read as standing in it. */}
-        <mesh scale={600}>
-          <sphereGeometry args={[1, 32, 16]} />
-          <meshBasicMaterial color={ENV_ROOM} side={THREE.BackSide} toneMapped={false} />
-        </mesh>
-        {/* the overhead softbox: the broad sheen on the lid, the plate and the heads */}
-        <Lightformer form="rect" position={[0, 170, 30]} rotation-x={-Math.PI / 2} scale={[200, 120, 1]} intensity={1.1} color="#fbf8f2" />
-        {/* the key softbox, front-left */}
-        <Lightformer form="rect" position={[-120, 70, 160]} target={[0, 35, 0]} scale={[64, 190, 1]} intensity={4.6} color="#fdfbf7" />
-        {/* a big, dim wash behind the camera, so the flat faces carry a gradient and not a flat grey */}
-        <Lightformer form="rect" position={[40, 110, 240]} target={[0, 30, 0]} scale={[260, 110, 1]} intensity={0.55} color="#f7f7f5" />
-        {/* a narrow, bright strip in front, high: a line of light along every bend of the cover */}
-        <Lightformer form="rect" position={[0, 150, 170]} target={[0, 40, 0]} scale={[220, 7, 1]} intensity={6} color="#ffffff" />
-        {/* the fill card, right */}
-        <Lightformer form="rect" position={[170, 40, 70]} target={[0, 35, 0]} scale={[90, 140, 1]} intensity={0.7} color="#eef1f4" />
-        {/* two tall strips behind, left and right: the long highlights down the bowls */}
-        <Lightformer form="rect" position={[-160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={4.5} color="#ffffff" />
-        <Lightformer form="rect" position={[160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={3.8} color="#ffffff" />
-        {/* a low strip on the left, for a second, lower highlight on the curves */}
-        <Lightformer form="rect" position={[-170, 10, 20]} target={[0, 30, 0]} scale={[16, 120, 1]} intensity={1.6} color="#ffffff" />
-        {/* the floor bounce, dim */}
-        <Lightformer form="rect" position={[0, -70, 60]} rotation-x={Math.PI / 2} scale={[180, 100, 1]} intensity={0.2} color="#cfcfcd" />
+        {ENV_SET}
       </Environment>
 
       {/* the key light's cast shadow */}

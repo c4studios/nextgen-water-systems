@@ -175,7 +175,6 @@ export function waterMaterial(drive: WaterDrive, o: Water): THREE.MeshPhysicalMa
     opacity: 1,
     depthWrite: false,
     side: round > 0 ? THREE.FrontSide : THREE.DoubleSide,
-    envMapIntensity: 1.5,
   });
   const f = (n: number) => n.toFixed(3);
   mat.onBeforeCompile = (shader) => {
@@ -270,7 +269,7 @@ export function columnGeometry(y0: number): THREE.BufferGeometry {
 /* ---- the bubbles ---- */
 export const BUBBLES = 46;
 export function bubbleMaterial(): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, emissive: new THREE.Color("#cfeefa"), emissiveIntensity: 0.3, envMapIntensity: 1.6 });
+  return new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, emissive: new THREE.Color("#cfeefa"), emissiveIntensity: 0.3 });
 }
 export type BubbleSeed = { phase: number; ang: number; rr: number; speed: number; size: number; wob: number };
 /** a seeded spread, so a still cut twice draws the same bubbles */

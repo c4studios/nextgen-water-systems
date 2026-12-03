@@ -35,10 +35,20 @@
  * a little over half, measured by timing every linkProgram call inside that
  * task (.claude/capture/out/me/links.mjs). A tap in that second waited for
  * the whole of it. So the hand-over now starts in a task of its own and gives
- * the main thread back every few milliseconds. Nothing else draws in the gaps
- * (the frame loop is still held), and each stretch sets the render target and
- * the clipping state up again before it goes on, so every program is still
- * built exactly as its real draw will ask for it.
+ * the main thread back every few milliseconds. The frame loop is still held
+ * in the gaps, and each stretch sets the render target and the clipping state
+ * up again before it goes on, so every program is still built exactly as its
+ * real draw will ask for it.
+ *
+ * ONE THING CAN STILL DRAW IN A GAP: React. A tap on a hero answer re-renders
+ * the stage, and anything that draws the environment's cube again there makes
+ * the next standard material compiled convert it again (PMREM). That
+ * conversion draws, which wipes the clipping state the stretch has just set,
+ * and the material gets a program for no clipping planes: one wasted link, and
+ * a link at the first frame if no twin had built the right one (found in
+ * review, 3 Dec 2026, on the phone profile with real taps). The cure is at the
+ * source: the studio's environment is one fixed element and is drawn at mount
+ * and after a restored context only (Studio.tsx, ENV_SET). Keep it that way.
  */
 import * as THREE from "three";
 

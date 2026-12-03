@@ -24,6 +24,7 @@ import { precompile } from "./precompile";
 import { setWaker, wake } from "./sceneWake";
 import { coverPose, LIFT_RISE } from "./coverLift";
 import { BOWL, COVER, COVER_Y, HOUSING_X } from "./dims";
+import { bowlHeel } from "./geometry";
 import { HERO, HERO_OPEN_EVENT, JOURNEY_HOVER, STAGE_RIDE } from "@/components/blueprint/heroState";
 import { journeyY } from "@/components/blueprint/journeyMap";
 import { STORY_BEATS, VESSEL_BEAT_P } from "@/content/journeyStory";
@@ -396,7 +397,7 @@ function Rig({ progress, h, world, dof }: { progress: MutableRefObject<number>; 
     // leaning turns the bowl about the floor point under its axis, which
     // lowers the heel of its foot by this much: lifted back out, so the lowest
     // point of the bowl follows the height the path gives it
-    const heel = BOWL.bottom * (1 - Math.cos(lean)) + BOWL.footR * Math.sin(lean);
+    const heel = bowlHeel(lean);
     const lower = unscrew * SERVICE_DROP + ss(setDown, 0.5, 1) * (BOWL.bottom - SERVICE_DROP - 0.03);
     for (let k = 0; k < 3; k++) {
       const bowl = h.bowls[k];

@@ -48,6 +48,7 @@ import {
   tubeGeometry,
   upstandGeometry,
   UPSTAND,
+  bowlHeel,
 } from "./geometry";
 import { ownEnvMaterials, type MachineMaterials } from "./materials";
 import { BUBBLES, COLUMN_R, bubbleMaterial, bubbleSeeds, columnGeometry, makeWaterDrive, outerWaterGeometry, waterMaterial, wetBed, type BedKind, type Silt } from "./water";
@@ -250,6 +251,9 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
      material that was cut: the bowl wall, each bed of media, the end caps.
      They stand in the planes of the wedge and turn with it. */
   const caps = useMemo(() => {
+    // what this memo makes for itself, to be freed with it (the shared wall
+    // material and the shared water face are not in here)
+    const owned: { dispose(): void }[] = [];
     const plane = (r0: number, r1: number, y0: number, y1: number, su: number) => {
       const w = r1 - r0;
       const hh = y1 - y0;
@@ -257,12 +261,14 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
       g.translate(r0 + w / 2, y0 + hh / 2, 0);
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * su);
+      owned.push(g);
       return g;
     };
     const unclip = (m: THREE.Material) => {
       const c = m.clone();
       c.clippingPlanes = null;
       c.side = THREE.DoubleSide;
+      owned.push(c);
       return c;
     };
     const layers = STAGE_LAYERS(mats, i);
@@ -287,10 +293,18 @@ function Housing({ i, mats, geos, h, label, pointer }: { i: number; mats: Machin
     items.push({ geo: plane(rBore, rCore, geos.cartY0, geos.cartY1, 1), mat: capMat, order: 0 });
     items.push({ geo: plane(BOWL.r - BOWL.wall, BOWL.r, BOWL.bottom + BOWL.domeH + 0.3, BOWL.shoulder - 0.6, 1), mat: mats.wallCut, order: 0 });
     // THE WATER outside the cartridge, on its way in (water.ts)
-    items.push({ geo: geos.outerWater, mat: waterMaterial(drive, { dir: -1, tint: WATER_IN[i], alpha: [0.34, 0.34], glint: 0.1, ripple: [0.9, 2.6, 5.5, 0.5], specks: i === 0 ? SPECKS_IN : undefined }), order: 3 });
-    return items;
+    const outer = waterMaterial(drive, { dir: -1, tint: WATER_IN[i], alpha: [0.34, 0.34], glint: 0.1, ripple: [0.9, 2.6, 5.5, 0.5], specks: i === 0 ? SPECKS_IN : undefined });
+    owned.push(outer);
+    items.push({ geo: geos.outerWater, mat: outer, order: 3 });
+    return Object.assign(items, { owned });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mats, i, geos, drive]);
+  useEffect(
+    () => () => {
+      for (const o of caps.owned) o.dispose();
+    },
+    [caps],
+  );
   // the column of filtered water standing in the core, on its way up (water.ts)
   const columnMat = useMemo(() => waterMaterial(drive, { dir: 1, tint: WATER_OUT, alpha: [0.16, 0.62], round: COLUMN_R, glint: 0.14, ripple: [0.6, 3.2, 7.5, 0.55] }), [drive]);
   useEffect(() => () => columnMat.dispose(), [columnMat]);
@@ -643,7 +657,7 @@ function Ground({ h }: { h: MachineHandle }) {
       // the bowl leans about the floor point under its axis (MachineStage, the
       // service path): the lowest point of its foot, and where that foot is
       const lean = Math.abs(bowl.rotation.x);
-      const height = Math.max(0, BOWL.bottom * Math.cos(lean) - BOWL.footR * Math.sin(lean) + bowl.position.y);
+      const height = Math.max(0, BOWL.bottom - bowlHeel(lean) + bowl.position.y);
       const { radius, shade } = spotFor(height);
       mesh.position.set(HOUSING_X[i] + bowl.position.x, FLOOR_Y + 0.04, bowl.position.z - BOWL.bottom * Math.sin(lean));
       mesh.scale.setScalar(radius * 2);
@@ -669,6 +683,14 @@ function Ground({ h }: { h: MachineHandle }) {
 
 export function Machine({ mats, handle, covered = true, pointer, ground = false }: { mats: MachineMaterials; handle: MachineHandle; covered?: boolean; pointer?: Pointer; ground?: boolean }) {
   const geos = useGeometries();
+  // The shared geometry and the dial's texture go when the machine does. three
+  // builds either again from the same object if it is ever drawn after that.
+  useEffect(
+    () => () => {
+      for (const v of Object.values(geos)) if (v instanceof THREE.BufferGeometry || v instanceof THREE.Texture) v.dispose();
+    },
+    [geos],
+  );
   const labels = useMemo(() => [0, 1, 2].map((k) => makeStageLabel(k)), []);
   useEffect(() => {
     if (mats.mesh2.map) {
