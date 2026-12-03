@@ -65,6 +65,12 @@
     outline-offset: 3px;
     border-radius: 3px;
   }
+  /* where an in-page link or the skip link landed (SmoothScroll focusTarget):
+     focus moves there so the next Tab starts inside it, but it is a section,
+     not a control, so it draws no ring */
+  [data-hash-target]:focus {
+    outline: none;
+  }
   html.lenis,
   html.lenis body {
     height: auto;
