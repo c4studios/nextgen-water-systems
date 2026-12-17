@@ -32,7 +32,7 @@
 import * as THREE from "three";
 import { Bloom, ChromaticAberration, DepthOfField, EffectComposer, N8AO, Noise, Vignette } from "@react-three/postprocessing";
 import { CopyPass } from "postprocessing";
-import { useEffect, useMemo, type MutableRefObject } from "react";
+import { useEffect, useMemo, type JSX, type MutableRefObject } from "react";
 import type { Tier } from "@/components/blueprint/quality";
 import { QUALITY } from "@/components/blueprint/quality";
 
