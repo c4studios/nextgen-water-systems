@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CONTACT } from "@/content/plates";
-import { asset } from "@/lib/asset";
+import { SheetPhoto } from "./SheetPhoto";
 
 /**
  * The shell every page other than the homepage sits in.
@@ -80,9 +80,13 @@ export function Sheet({
           {byline && <p className="doc-byline">{byline}</p>}
         </header>
 
+        {/* The photograph sits straight under the title block, so on most
+            screens it is the largest thing in the first view (the LCP
+            element). Lazy loading held it back until layout, which cost 4.1 to
+            4.7 s on a Lighthouse phone (ship audit F7, 3 Dec 2026). */}
         {photo && (
           <figure className={`doc-photo${photoWhole ? " doc-photo--whole" : ""}`}>
-            <img src={asset(photo)} alt={photoAlt || ""} width={photoW} height={photoH} loading="lazy" decoding="async" />
+            <SheetPhoto src={photo} alt={photoAlt || ""} width={photoW} height={photoH} />
             {photoNote && <figcaption className="doc-photo-note">{photoNote}</figcaption>}
           </figure>
         )}

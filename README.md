@@ -1,102 +1,184 @@
-# Next Gen Water Systems — NGW-01
+# Next Gen Water Systems website
 
-Concept/pitch site for a premium whole-home water filtration brand, by
-**C4 Studios**. Next.js 14 (App Router) + TypeScript + React Three Fiber +
-GSAP ScrollTrigger, statically exported to GitHub Pages.
+This is the website for Next Gen Water Systems, a Perth business that sells
+whole-home water filtration. Aqua-Safe Plumbing & Maintenance fit the systems,
+and the site links to them. C4 Studios designed and built it.
 
-**The idea:** *you can't photograph the inside of a sealed vessel — so we drew
-it.* The whole site is one engineering drawing set. The hero is a scroll-driven
-3D journey in which the product is traced over in white ink and momentarily
-**becomes its own general-arrangement drawing**, then returns to live chrome —
-and every section below is a numbered PLATE with a persistent title block and
-an accruing revision table that doubles as the nav.
+The home page is a 3D model of the filter machine that opens up as you scroll.
+The other pages explain how the system works and how it is fitted and serviced.
+The booking form asks for a free in-home water test.
 
-> **All performance / health / award / finance figures are PLACEHOLDER and
-> flagged `*`** pending NATA-accredited certificates — filtration claims are
-> regulated. The footer SUBSTANTIATION KEY is the hub every `*` points to.
-> The site ships `robots: noindex` until real details land.
+## What it is built with
 
-## The machine (ground truth)
+- Next.js 16 with the App Router and React 19, in TypeScript.
+- React Three Fiber and three.js draw the machine. GSAP and Lenis drive the scroll.
+- Tailwind CSS 3 sits beside the plain CSS files in `src/app/`.
+- pnpm 9 is the package manager. Its version is pinned in `package.json`.
+- The GitHub workflow builds on Node 20.
 
-The journey depicts the **real hardware architecture** the client sells
-(Clear2O FHWR-3SI-20 class): **three 20″×4.5″ vessels on a bracket, plumbed in
-series — no reverse osmosis.** Stage order per the client's spec sheet:
+## How the two targets deploy
 
-1. **Graded sediment** (10/5/1 µm 3-layer)
-2. **KDF 55/85 + coconut carbon** — the redox bed (the hero moment: electron
-   transfer, ions captured on copper-zinc granules)
-3. **Limescale-reduction carbon** (scale *formation* reduction — not
-   hardness/TDS removal, which only RO can claim)
+Every push to `main` deploys to two places, and both are live.
 
-Water flows **radially, outside-in**: down the annulus → in through the media
-wall → up the hollow core → next vessel. Plate 04 is a true Section A–A of
-that path. Full internals reference: [`docs/filter-reference.md`](docs/filter-reference.md).
+| | Vercel | GitHub Pages |
+|---|---|---|
+| Address | https://nextgen-water-systems.vercel.app | https://c4studios.github.io/nextgen-water-systems/ |
+| What gets built | A full Next.js app at the root path | A static export under `/nextgen-water-systems/` |
+| What deploys it | The Vercel project `nextgen-water-systems`, linked to this repo, builds `main` | `.github/workflows/deploy.yml` deletes `src/app/api`, runs `pnpm build` and publishes `out/` |
+| Booking form | Posts to `/api/booking/`, which emails the booking through Resend | Has no server to post to, so on send it shows the phone number and asks the visitor to call |
+| Security headers | Sent, from `headers()` in `next.config.mjs` | Not sent. A static host cannot send them. |
 
-## The journey (one scalar drives everything)
+`next.config.mjs` tells the two apart by the `VERCEL` environment variable,
+which Vercel sets during its build. A production build without it becomes the
+static export with the `/nextgen-water-systems` base path.
 
-`src/components/blueprint/LivingDrawing.tsx` owns a single pinned ScrollTrigger;
-its progress `p` drives the SVG plate timeline *and* the 3D
-(`ChromeStage.tsx`) camera rail:
+The Pages copy is the preview link the client has been reviewing, so it keeps
+deploying on purpose.
 
-| p | beat |
-|---|---|
-| 0.00–0.10 | hero drift — meet the assembly |
-| 0.10–0.33 | front **dock** — white-ink trace over the live chrome (registration is projection-derived, then verified with ink-over-chrome overlays) |
-| 0.33–0.44 | re-frame, approach vessel 1 |
-| 0.44–0.74 | **the water run** — visit V1→V2→V3; each sump ghosts to reveal its cartridge, flow guides, and per-stage interior actions |
-| 0.74–0.90 | elevated **service explode** — heads lift, cartridges rise, labels land |
-| 0.90–1.00 | reassemble + settle |
+Every canonical tag and sitemap entry points at
+https://nextgenwatersystems.com.au (`SITE_ORIGIN` in `src/lib/jsonld.ts`).
+Pointing that domain at the Vercel project is a launch step. Check where it
+resolves before relying on it.
 
-## Dev / capture aids (namespaced, inert for visitors)
+## Environment variables
 
-- `?ngjp=0.61` — freeze the ENTIRE frame state (ink + cross-fade + 3D) at any
-  scroll scalar; every beat is capturable WYSIWYG
-- `?nghide=stages,kit,housing,ring,post,shadows,borelight,flow,actions,caps` —
-  bisect scene elements
-- `?ngdbgray` — raycast from screen centre, log hits to console
+Set these in Vercel under the project's Settings, Environment Variables.
+`.env.example` lists them with notes. Never commit a real value.
 
-Headless capture (three.js scenes need a real GPU — software GL is unreliable):
+- `RESEND_API_KEY` is required. It is the secret key the booking route sends
+  with. Without it the route answers 503 and the form asks the visitor to call.
+- `BOOKING_TO` is optional. It is the inbox that receives bookings. The
+  fallback address is in `src/app/api/booking/route.ts`.
+- `BOOKING_FROM` is optional. It is the sender address, and it must be on a
+  domain verified in Resend. Its fallback is in the same file.
 
-```bash
-chrome --headless=new --no-sandbox --use-angle=d3d11 --user-data-dir=<fresh> \
-  --screenshot=out.png --window-size=1440,900 --virtual-time-budget=40000 <url>
-```
+Do not set `NEXT_PUBLIC_BASE_PATH` yourself. `next.config.mjs` works it out and
+`asset()` reads it.
 
-Restart the static server after every rebuild (stale hashed chunks 404 as a
-furniture-only "blank"), and retry captures — a blank ≈114 KB frame means the
-HDR-env suspense lost the race with the time budget.
-
-Rig gotchas, hard-won:
-
-- Chrome headless clamps `--window-size` **width to ~500 minimum** — a
-  "390-wide mobile" capture silently lays out at ~515 px and crops the PNG,
-  manufacturing overflow bugs that don't exist. Portrait: use `500,1082`.
-- Captures of the **live** site want `--virtual-time-budget=90000` (the
-  network HDR fetch races harder than localhost).
-- Serve the export nested to match basePath
-  (`<dir>/nextgen-water-systems/`) — serving `out/` at root 404s (≈8 KB PNG).
-- After pushing, match the Actions run on **headSha** — `gh run list` right
-  away happily reports the *previous* run's `completed success`.
-
-## Run / deploy
+## Running it on your machine
 
 ```bash
 pnpm install
-pnpm dev            # http://localhost:3000
-pnpm build          # static export → ./out
+pnpm dev          # http://localhost:3000, no base path, booking route included
 ```
 
-Deploys to **GitHub Pages** via `.github/workflows/deploy.yml` on push to
-`main` (basePath `/nextgen-water-systems`, prod-gated). The env HDRI is
-self-hosted (`public/hdri/`) and preloaded from the layout head.
+To try the booking route locally, put the variables above in `.env.local`. Git
+ignores that file. A real key sends real email to the `BOOKING_TO` inbox, so use
+a separate key for testing if you can.
 
-## Going live checklist
+`/dev/machine/` is a viewer for the 3D model. It only works under `pnpm dev`.
+A production build shows the not-found page there.
 
-1. Real contact details (`src/content/plates.ts` CONTACT) + domain in
-   `metadataBase`, then remove the `robots` block in `src/app/layout.tsx`.
-2. Certify every `*` figure (Plate 05 schedule cites method per row).
-3. Confirm final hardware spec/dimensions against the shipped SKU.
+Don't run `pnpm build` while `pnpm dev` is serving the same folder. Both write
+to `.next`.
 
----
+## Building both targets before you push
 
-Designed & built by **C4 Studios**.
+A push to `main` deploys both targets, so build both first.
+
+The Vercel target:
+
+```bash
+VERCEL=1 pnpm build
+VERCEL=1 pnpm start          # http://localhost:3000
+```
+
+In PowerShell, set the variable first with `$env:VERCEL = "1"`, then run
+`pnpm build` and `pnpm start`.
+
+The GitHub Pages target, done the way the workflow does it:
+
+```bash
+rm -rf src/app/api
+pnpm build                    # writes the export to out/
+git checkout -- src/app/api   # puts the booking route back
+```
+
+The export only works when it is served under `/nextgen-water-systems/`. Served
+from a root path, every page loads without its styles and images. To look at it,
+copy `out/` into a folder named `nextgen-water-systems` and serve the folder
+above it with any static file server.
+
+## Rules the code depends on
+
+- Image and file URLs go through `asset()` from `src/lib/asset.ts`. A raw
+  `/photos/x.jpg` works on Vercel and 404s on Pages.
+- `LAUNCHED` in `src/lib/seo.ts` is `false`. While it is false every page
+  carries `noindex` and `robots.txt` disallows everything. Leave it false until
+  the client signs the site off and the domain serves the Vercel build.
+- Every performance, health, award and finance figure on the site is a
+  placeholder marked with `*`, waiting on NATA-accredited test certificates.
+  Filtration claims are regulated. Only replace a placeholder with a number
+  that is on a certificate.
+- A fact the client still has to supply shows on the page as a visible
+  `[PLACEHOLDER: ...]` mark. The privacy page at `/privacy/` has several, and
+  its wording waits for the client's approval.
+- `pnpm.overrides` in `package.json` pins `@types/three` and lifts
+  `cross-spawn` past a known security advisory. Run `pnpm audit` before you
+  remove either one.
+
+## Rolling back a bad deploy
+
+Both targets build from `main`, so reverting the commit fixes both:
+
+```bash
+git revert <bad-commit>
+git push origin main
+```
+
+That rebuilds and redeploys both targets from the reverted code.
+
+To put Vercel back faster without waiting for a build, use Instant Rollback in
+the Vercel dashboard (https://vercel.com/docs/instant-rollback). Two things to
+know about it:
+
+- On the Hobby plan you can only roll back to the production deployment just
+  before the current one. Pro and Enterprise can pick any earlier one.
+- After a rollback, new pushes to `main` stop going live on their own. Once the
+  fix is on `main`, promote its deployment in the dashboard so pushes go live
+  again.
+
+For GitHub Pages alone, open the Actions tab and re-run an earlier successful
+run of "Deploy to GitHub Pages". A re-run builds the commit that run was for.
+The next push to `main` replaces it.
+
+## Rotating the email key
+
+Do this if the Resend key may have leaked, or when someone who had it stops
+working on the site.
+
+1. In Resend, under API Keys, create a new key with sending access.
+2. In Vercel, under the project's Settings, Environment Variables, replace the
+   value of `RESEND_API_KEY` for Production. Do the same for Preview if it is
+   set there.
+3. Redeploy production. Vercel only applies a changed variable to new
+   deployments.
+4. Send one test booking from the live site and check it reaches the
+   `BOOKING_TO` inbox.
+5. Delete the old key in Resend.
+
+## Where the rest lives
+
+- `DESIGN.md` describes the look and the rules behind it.
+- `src/content/` holds the words on the pages.
+- `src/components/machine/` builds the 3D machine and
+  `src/components/journey/` runs the home page scroll around it.
+- `docs/filter-reference.md` and `docs/datasheet/` describe the filter hardware
+  the model is drawn from.
+- `scripts/lockup-paths.mjs` turns the cover lettering into outlines. Run
+  `node scripts/lockup-paths.mjs` after changing the lockup in
+  `src/components/machine/dims.ts`.
+- `/preview/<option>/` pages are review copies of the home page with other hero
+  designs. They carry `noindex` and are left out of the sitemap.
+
+A few query switches help when checking the 3D. Each one is read in the file
+named beside it.
+
+- `?ngjp=0.5` holds the home page journey at that point in the scroll
+  (`src/components/journey/Journey.tsx`).
+- `?ngtier=low` forces a quality tier, also `medium` or `high`
+  (`src/components/blueprint/quality.ts`).
+- `?nglens=all` or `?nglens=none` turns the camera lens effects on or off
+  (`src/components/machine/PostChain.tsx`).
+- `?ngdiag` exposes the 3D scene to the browser console
+  (`src/components/machine/MachineStage.tsx`).

@@ -309,9 +309,53 @@ mark.placeholder {
       0 22px 44px -22px rgba(28, 31, 34, 0.38);
   }
   header.site-nav .nav-sheet-in > :last-child { border-bottom: 0; }
+
+  /* A phone on its side is shorter than the menu. Its nine rows are 416 px
+     tall and start 72 px down, and a phone held sideways shows 320 to 390 px,
+     so the last rows sat past the bottom of the screen with no way to reach
+     them (measured 3 Dec 2026). The sheet now stops 12 px short of the bottom
+     and its rows scroll inside it. --nt and --nh are the band's own top and
+     height, which Nav.tsx writes every frame. The vh line is for browsers
+     without dvh. */
+  header.site-nav .nav-sheet {
+    max-height: calc(100vh - var(--nt, 0px) - var(--nh, 72px) - min(8px, var(--nt, 0px)) - 12px);
+    max-height: calc(
+      100dvh - var(--nt, 0px) - var(--nh, 72px) - min(8px, var(--nt, 0px)) - 12px - env(safe-area-inset-bottom, 0px)
+    );
+  }
+  /* At 568x320 and 667x375 the cut lands exactly on a row's edge, so nothing
+     says there is more below. A soft shade sits on whichever edge still has
+     rows past it. It is four backgrounds: two shades fixed to the sheet's
+     edges, and over them two covers in the sheet's own colour that travel with
+     the rows and hide each shade once its end is reached. A menu that fits
+     shows neither. The shades start at no height, so the sheet drops clean. */
+  header.site-nav .nav-sheet-in {
+    overscroll-behavior: contain;
+    background:
+      linear-gradient(var(--panel) 35%, transparent) top / 100% 34px no-repeat local,
+      linear-gradient(transparent, var(--panel) 65%) bottom / 100% 34px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, rgba(28, 31, 34, 0.2), transparent) top / 100% 0 no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, rgba(28, 31, 34, 0.2), transparent) bottom / 100% 0 no-repeat scroll;
+  }
+  /* The rows only become scrollable, and the shades only appear, once the
+     sheet has finished dropping. While it drops the rows are squeezed on
+     purpose (globals.css), and a scrollbar would flash beside them on a
+     desktop for that half second. A browser without transition-behavior
+     flips the overflow at once, which costs it only that. */
+  header.site-nav .nav-sheet.is-open .nav-sheet-in {
+    overflow-y: auto;
+    background-size: 100% 34px, 100% 34px, 100% 12px, 100% 12px;
+    transition:
+      opacity 0.2s var(--ease),
+      transform 0.42s cubic-bezier(0.22, 1.04, 0.36, 1),
+      overflow-y 0s 0.46s,
+      background-size 0s 0.46s;
+    transition-behavior: allow-discrete;
+  }
 }
 @media (max-width: 860px) and (prefers-reduced-motion: reduce) {
-  header.site-nav .nav-sheet { transition: none; }
+  header.site-nav .nav-sheet,
+  header.site-nav .nav-sheet.is-open .nav-sheet-in { transition: none; }
 }
 
 /* the links never break a label across two lines */

@@ -22,7 +22,7 @@
  * only shows its shape in a reflection, so the strips are wide.
  */
 import * as THREE from "three";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer, MeshReflectorMaterial } from "@react-three/drei";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
@@ -40,16 +40,30 @@ function initAreaLights() {
 
 /** the clear colour: the mid-tone of the set */
 export const STUDIO_BG = "#a3a3a1";
+/** the environment between the softboxes: a dim grey room (linear), not a void */
+const ENV_ROOM = new THREE.Color(0.1, 0.1, 0.1);
 
 /* The set's three stops, centre of the pool to the frame edge, as LINEAR
    values straight into the frame buffer (the tone mapper runs after). A
    THREE.Color built from a hex is already linear; converting it again is what
    once turned this set a cold slate. The journey's set is neutral and a little
    darker than the page; the hero's is HDR white, so after the tone mapper's
-   shoulder it still lands on the page's own white. */
-const hex = (h: string) => new THREE.Color(h);
-const SET = [hex("#c8c8c6"), hex("#a3a3a1"), hex("#6f6f6e")];
-const HERO_SET = [new THREE.Color(12, 12, 12), new THREE.Color(4.2, 4.2, 4.2), new THREE.Color(1.6, 1.6, 1.6)];
+   shoulder it still lands on the page's own white.
+
+   EVERY TIER IS TONE MAPPED NOW (Neutral, PostChain.tsx), so both are fed
+   for that curve. Below its shoulder Neutral takes a flat 0.04 off any colour
+   whose darkest channel is over 0.08, so each journey stop is the colour it
+   should DISPLAY plus that 0.04: the grey behind the copy is the grey the copy
+   was measured on (#c6c6c4 in the pool to #7d7d7c at the corners). And the
+   curve only reaches the page's white (254.5 of 255 and up) past an input of
+   about 13.4, so the hero's set is a flat 16. The old 12 / 4.2 / 1.6 ramp only
+   ever showed as white because the medium and high tiers clipped; on the low
+   tier it came out 249 to 254 at the edges (issue 77). */
+const NEUTRAL_TOE = 0.04;
+const display = (h: string) => new THREE.Color(h).addScalar(NEUTRAL_TOE);
+const SET = [display("#c8c8c6"), display("#a3a3a1"), display("#6f6f6e")];
+const HERO_WHITE = 16;
+const HERO_SET = [0, 1, 2].map(() => new THREE.Color(HERO_WHITE, HERO_WHITE, HERO_WHITE));
 
 function Backdrop() {
   const height = useThree((st) => st.size.height);
@@ -173,8 +187,76 @@ function ClearedContactShadows(props: React.ComponentProps<typeof ContactShadows
   );
 }
 
+/** the floor reflection's blur, one array for the life of the page: drei's
+ *  reflector builds its four render targets in a memo keyed on this prop, so
+ *  a literal here gave every re-render of the studio a new set and never freed
+ *  the old one (C4-main/_ngallocst.mjs, 2 Nov 2026) */
+const FLOOR_BLUR: [number, number] = [420, 160];
+
+/** THE SET THE ENVIRONMENT IS DRAWN FROM, as one element made once. drei's
+ *  Environment draws its cube again whenever its children change identity, and
+ *  JSX written inline is a new element on every render. So every re-render of
+ *  the stage (an answer tapped in the hero, each edge of the journey) drew the
+ *  cube again at 512, and the next standard material drawn converted it again
+ *  (PMREM). During the sliced start-up that conversion landed inside a clipped
+ *  batch and built a program for no clipping planes (review, 3 Dec 2026:
+ *  precompile.ts). Nothing in the set depends on state, so it is drawn at
+ *  mount and after a restored context, and at no other time. */
+const ENV_SET = (
+  <>
+    {/* THE ROOM. Between the softboxes the environment used to be black,
+        so the metals mirrored a void the picture does not have: the set
+        the visitor sees is a light grey sweep. A dim grey room behind the
+        lights gives every reflection something of the studio in it, and
+        the copper and the stainless read as standing in it. */}
+    <mesh scale={600}>
+      <sphereGeometry args={[1, 32, 16]} />
+      <meshBasicMaterial color={ENV_ROOM} side={THREE.BackSide} toneMapped={false} />
+    </mesh>
+    {/* the overhead softbox: the broad sheen on the lid, the plate and the heads */}
+    <Lightformer form="rect" position={[0, 170, 30]} rotation-x={-Math.PI / 2} scale={[200, 120, 1]} intensity={1.1} color="#fbf8f2" />
+    {/* the key softbox, front-left */}
+    <Lightformer form="rect" position={[-120, 70, 160]} target={[0, 35, 0]} scale={[64, 190, 1]} intensity={4.6} color="#fdfbf7" />
+    {/* a big, dim wash behind the camera, so the flat faces carry a gradient and not a flat grey */}
+    <Lightformer form="rect" position={[40, 110, 240]} target={[0, 30, 0]} scale={[260, 110, 1]} intensity={0.55} color="#f7f7f5" />
+    {/* a narrow, bright strip in front, high: a line of light along every bend of the cover */}
+    <Lightformer form="rect" position={[0, 150, 170]} target={[0, 40, 0]} scale={[220, 7, 1]} intensity={6} color="#ffffff" />
+    {/* the fill card, right */}
+    <Lightformer form="rect" position={[170, 40, 70]} target={[0, 35, 0]} scale={[90, 140, 1]} intensity={0.7} color="#eef1f4" />
+    {/* two tall strips behind, left and right: the long highlights down the bowls */}
+    <Lightformer form="rect" position={[-160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={4.5} color="#ffffff" />
+    <Lightformer form="rect" position={[160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={3.8} color="#ffffff" />
+    {/* a low strip on the left, for a second, lower highlight on the curves */}
+    <Lightformer form="rect" position={[-170, 10, 20]} target={[0, 30, 0]} scale={[16, 120, 1]} intensity={1.6} color="#ffffff" />
+    {/* the floor bounce, dim */}
+    <Lightformer form="rect" position={[0, -70, 60]} rotation-x={Math.PI / 2} scale={[180, 100, 1]} intensity={0.2} color="#cfcfcd" />
+  </>
+);
+
+/** how many times a lost context has come back. The environment is drawn
+ *  once, at mount, into a render target, and a restored context has nothing
+ *  in it: the cover and the metals came back flat grey on every build (C4-main
+ *  /_ngctx.mjs, 2 Nov 2026). Keyed on this, the environment is drawn again. */
+function useContextRestores() {
+  const gl = useThree((st) => st.gl);
+  const invalidate = useThree((st) => st.invalidate);
+  const [restores, setRestores] = useState(0);
+  useEffect(() => {
+    const el = gl.domElement;
+    const restored = () => setRestores((n) => n + 1);
+    el.addEventListener("webglcontextrestored", restored);
+    return () => el.removeEventListener("webglcontextrestored", restored);
+  }, [gl]);
+  // the scene draws on demand: the redrawn environment needs a frame to show in
+  useEffect(() => {
+    if (restores > 0) invalidate();
+  }, [restores, invalidate]);
+  return restores;
+}
+
 export function Studio({ shadows = true, reflect = true, contact = true, soft = false }: { shadows?: boolean; reflect?: boolean; contact?: boolean; soft?: boolean }) {
   const fade = useMemo(() => makeFloorFade(), []);
+  const restores = useContextRestores();
   useMemo(() => initAreaLights(), []);
   return (
     <>
@@ -186,13 +268,25 @@ export function Studio({ shadows = true, reflect = true, contact = true, soft = 
           across its width the way a photographed panel does, and a cylinder
           carries the box as a tall soft highlight. A directional light gives
           neither, which is most of what made the set read as a render. */}
-      <rectAreaLight position={[-92, 84, 118]} width={46} height={150} intensity={3.4} color="#fffaf3" onUpdate={(l) => l.lookAt(0, 36, 0)} />
+      {/* THE KEY SOFTBOX IS CLOSE (2 Nov 2026). Hung far off, a box this
+          size lit the cover's front almost evenly corner to corner, and an
+          evenly lit flat panel is the surest sign of a render. Brought in to
+          about 1.3 m and round to the left, it falls off across the face the
+          way a photographed panel does, brightest on the left fold and darker
+          toward the right edge, and it rakes the lettering's relief. */}
+      {/* about 25 degrees off the front, not 45: from (-74, 78, 74) the box
+          lit the left side panel more steeply than the front, so side and
+          front came out the same grey and the cover read as a flat card. From
+          here the front is the lit face and the side turns a step away */}
+      <rectAreaLight position={[-48, 84, 112]} width={52} height={130} intensity={5.6} color="#fffaf3" onUpdate={(l) => l.lookAt(0, 36, 0)} />
       <rectAreaLight position={[10, 150, 70]} width={130} height={50} intensity={1.5} color="#fbfaf7" onUpdate={(l) => l.lookAt(0, 30, 0)} />
       {/* the key: high, front-left, the one that casts; its frustum hugs the
-          machine so each shadow texel is fine */}
+          machine so each shadow texel is fine. Dimmer than it was: a
+          directional light lights a flat face evenly, so it is kept for its
+          shadow and the softbox above does the modelling */}
       <directionalLight
         position={[-90, 170, 150]}
-        intensity={1.9}
+        intensity={1.25}
         color="#fffaf3"
         castShadow={shadows}
         shadow-mapSize={[2048, 2048]}
@@ -211,24 +305,8 @@ export function Studio({ shadows = true, reflect = true, contact = true, soft = 
           along the frame tubes and the copper */}
       <directionalLight position={[110, 120, -170]} intensity={2.6} color="#ffffff" />
       <directionalLight position={[-150, 90, -120]} intensity={1.7} color="#f4f6f8" />
-      <Environment resolution={512} frames={1} environmentIntensity={1}>
-        {/* the overhead softbox: the broad sheen on the lid, the plate and the heads */}
-        <Lightformer form="rect" position={[0, 170, 30]} rotation-x={-Math.PI / 2} scale={[200, 120, 1]} intensity={1.1} color="#fbf8f2" />
-        {/* the key softbox, front-left */}
-        <Lightformer form="rect" position={[-120, 70, 160]} target={[0, 35, 0]} scale={[64, 190, 1]} intensity={4.6} color="#fdfbf7" />
-        {/* a big, dim wash behind the camera, so the flat faces carry a gradient and not a flat grey */}
-        <Lightformer form="rect" position={[40, 110, 240]} target={[0, 30, 0]} scale={[260, 110, 1]} intensity={0.55} color="#f7f7f5" />
-        {/* a narrow, bright strip in front, high: a line of light along every bend of the cover */}
-        <Lightformer form="rect" position={[0, 150, 170]} target={[0, 40, 0]} scale={[220, 7, 1]} intensity={6} color="#ffffff" />
-        {/* the fill card, right */}
-        <Lightformer form="rect" position={[170, 40, 70]} target={[0, 35, 0]} scale={[90, 140, 1]} intensity={0.7} color="#eef1f4" />
-        {/* two tall strips behind, left and right: the long highlights down the bowls */}
-        <Lightformer form="rect" position={[-160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={4.5} color="#ffffff" />
-        <Lightformer form="rect" position={[160, 50, -110]} target={[0, 40, 0]} scale={[34, 220, 1]} intensity={3.8} color="#ffffff" />
-        {/* a low strip on the left, for a second, lower highlight on the curves */}
-        <Lightformer form="rect" position={[-170, 10, 20]} target={[0, 30, 0]} scale={[16, 120, 1]} intensity={1.6} color="#ffffff" />
-        {/* the floor bounce, dim */}
-        <Lightformer form="rect" position={[0, -70, 60]} rotation-x={Math.PI / 2} scale={[180, 100, 1]} intensity={0.2} color="#cfcfcd" />
+      <Environment key={restores} resolution={512} frames={1} environmentIntensity={1}>
+        {ENV_SET}
       </Environment>
 
       {/* the key light's cast shadow */}
@@ -244,7 +322,7 @@ export function Studio({ shadows = true, reflect = true, contact = true, soft = 
           <planeGeometry args={[220, 150]} />
           <MeshReflectorMaterial
             color="#8a8a89"
-            blur={[420, 160]}
+            blur={FLOOR_BLUR}
             resolution={1024}
             mixBlur={1}
             mixStrength={0.6}

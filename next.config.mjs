@@ -34,11 +34,22 @@ const nextConfig = {
   assetPrefix: basePath ? `${basePath}/` : undefined,
   // Inlined into the client bundle so asset() builds correct URLs on both.
   env: { NEXT_PUBLIC_BASE_PATH: basePath },
+  // No "X-Powered-By: Next.js" on responses (ship audit F10).
+  poweredByHeader: false,
   // Security headers, on the Vercel target only (a static export cannot send
   // headers, and Next warns if it is asked to). The same clickjacking pair the
   // Aqua-Safe site sends, plus the two that cost nothing: no MIME sniffing, and
   // a referrer that does not leak paths to other sites. Verify with curl -I
   // against the deployment, never from this file.
+  //
+  // Added 3 Dec 2026 (ship audit F10):
+  //   Permissions-Policy turns off the camera, microphone and location, none of
+  //   which the site uses (checked: no getUserMedia or geolocation in src).
+  //   The CSP adds object-src, base-uri and form-action. It has NO script-src
+  //   on purpose: Next's inline scripts and the JSON-LD would need a nonce per
+  //   request, which turns every static page dynamic, or a build-time hash
+  //   step. form-action 'self' still allows the booking form, which posts with
+  //   fetch to /api/booking/ on this origin.
   ...(isGitHubPages
     ? {}
     : {
@@ -48,9 +59,13 @@ const nextConfig = {
               source: "/(.*)",
               headers: [
                 { key: "X-Frame-Options", value: "DENY" },
-                { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+                {
+                  key: "Content-Security-Policy",
+                  value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+                },
                 { key: "X-Content-Type-Options", value: "nosniff" },
                 { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+                { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
               ],
             },
           ];

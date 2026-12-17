@@ -24,14 +24,33 @@ export const lathe = (pts: [number, number][], segs = 96, phi0 = 0, phiLen = Mat
 
 /* ---- housing bowl: a moulded shell with a domed foot, a grip collar and a
    threaded neck, outer surface then inner, so it is a real wall ---- */
+/** the chamfer round the bowl's flat foot: how far in it starts, how far up it ends */
+const FOOT_CHAMFER_IN = 0.5;
+const FOOT_CHAMFER_UP = 0.14;
+
+/** How far the lowest point of a bowl's foot drops when the bowl leans by
+ *  `lean` radians about the point on its axis at its own origin. Two corners
+ *  of the profile below can be the lowest: the edge of the flat foot, and the
+ *  top of the chamfer once the lean passes about 15 degrees. The service path
+ *  and the ground spots both follow this, so the bowl's lowest point is where
+ *  the path puts it (it used the chamfer's radius at the foot's height, which
+ *  held the bowl up to 0.7 mm too high in the carry: review, 3 Dec 2026). */
+export function bowlHeel(lean: number): number {
+  const s = Math.sin(Math.abs(lean));
+  const c = Math.cos(lean);
+  const flat = BOWL.bottom * c - (BOWL.footR - FOOT_CHAMFER_IN) * s;
+  const chamfer = (BOWL.bottom + FOOT_CHAMFER_UP) * c - BOWL.footR * s;
+  return BOWL.bottom - Math.min(flat, chamfer);
+}
+
 export function bowlGeometry(): THREE.BufferGeometry {
   const b = BOWL.bottom;
   const n = 12;
   const pts: [number, number][] = [];
-  pts.push([0, b], [BOWL.footR - 0.5, b], [BOWL.footR, b + 0.14]);
+  pts.push([0, b], [BOWL.footR - FOOT_CHAMFER_IN, b], [BOWL.footR, b + FOOT_CHAMFER_UP]);
   for (let i = 1; i <= n; i++) {
     const a = (i / n) * (Math.PI / 2);
-    pts.push([BOWL.footR + (BOWL.r - BOWL.footR) * Math.sin(a), b + 0.14 + BOWL.domeH * (1 - Math.cos(a))]);
+    pts.push([BOWL.footR + (BOWL.r - BOWL.footR) * Math.sin(a), b + FOOT_CHAMFER_UP + BOWL.domeH * (1 - Math.cos(a))]);
   }
   pts.push([BOWL.r, BOWL.shoulder - 0.4]);
   pts.push([BOWL.collar.r, BOWL.shoulder], [BOWL.collar.r, BOWL.collar.y1 - 0.2], [BOWL.neck.r, BOWL.collar.y1 + 0.1], [BOWL.neck.r, BOWL.neck.y1]);
@@ -102,7 +121,10 @@ export function portGeometry(): THREE.BufferGeometry {
 
 /** a hex nut (or hex nipple body), axis along x */
 export function hexGeometry(r: number, len: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(r, r, len, 6);
+  // six flats, each with its own normal: with the cylinder's shared normals a
+  // hex shades as a round bar with a hexagonal outline and no flat catches the light
+  const g = new THREE.CylinderGeometry(r, r, len, 6).toNonIndexed();
+  g.computeVertexNormals();
   g.rotateZ(Math.PI / 2);
   return g;
 }

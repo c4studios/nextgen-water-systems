@@ -8,7 +8,7 @@ import { BookingForm, type BookingKind } from "@/components/site/BookingForm";
 /*
   THE TAIL (Slice 2) — the journey sells; this closes. One compact section in
   the same dark language: a REAL booking form (POSTs to FORM_ENDPOINT when
-  configured; composes a prefilled email until then — never a dead button),
+  there is one; says it did not send and gives the phone number otherwise),
   the interactive test schedule, licences and the substantiation line.
 */
 
@@ -82,7 +82,7 @@ function Schedule() {
             >
               <div
                 className="sched-detail-in"
-                {...({ inert: on ? undefined : "" } as Record<string, unknown>)}
+                inert={!on}
               >
                 <p>{r.d}</p>
                 <p className="sched-m">

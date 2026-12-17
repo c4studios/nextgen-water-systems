@@ -1,25 +1,38 @@
 /**
  * Booking + proof content for the tail (Slice 2).
- *
- * FORM_ENDPOINT: set this to a Formspree/Basin/Worker URL and the booking
- * form POSTs JSON there (fields: name, suburb, phone, day). While it's null
- * the form still WORKS — submit composes a prefilled email instead — so the
- * page never ships with a dead button. ⚠️ needs the client's account; we
- * can't create one on their behalf.
  */
 /**
  * The booking form's endpoint.
  *
  * "/api/booking/" is this site's own serverless route, which only exists on the
- * Vercel build — the GitHub Pages export cannot host it. So the preview build
- * keeps the mailto fallback and the real domain posts properly. NEXT_PUBLIC_BASE_PATH
- * is empty on Vercel and set on Pages, which is exactly the signal needed.
+ * Vercel build: the GitHub Pages export cannot host it. NEXT_PUBLIC_BASE_PATH
+ * is empty on Vercel and set on Pages, which is exactly the signal needed, so
+ * the Pages preview gets null here.
  *
- * ⚠️ The route returns 503 until RESEND_API_KEY is set in Vercel. The form
- * falls back to the mailto compose on any non-2xx, so it is never a dead button.
+ * With no endpoint, or on any answer but a 2xx, the form tells the visitor it
+ * did not send and gives the phone number (components/site/BookingForm.tsx).
+ * Nothing composes an email. The route answers 503 until RESEND_API_KEY is set
+ * in Vercel, so until then every booking ends at the phone number.
  */
 export const FORM_ENDPOINT: string | null =
   (process.env.NEXT_PUBLIC_BASE_PATH ?? "") === "" ? "/api/booking/" : null;
+
+/**
+ * What is missing or wrong in a booking, keyed by field name. The form checks
+ * this before it sends and the API route checks it again, so the visitor sees
+ * the same words either way. Only three things are needed to call someone
+ * back: a name, a suburb and a number.
+ */
+export type BookingField = "name" | "suburb" | "phone";
+export function bookingProblems(v: { name?: string; suburb?: string; phone?: string }): Partial<Record<BookingField, string>> {
+  const problems: Partial<Record<BookingField, string>> = {};
+  if (!v.name) problems.name = "Please tell us your name.";
+  if (!v.suburb) problems.suburb = "Which suburb are you in?";
+  if (!v.phone) problems.phone = "A contact number lets us call you back.";
+  // a real Australian number has at least eight digits, even without the area code
+  else if (v.phone.replace(/\D/g, "").length < 8) problems.phone = "That number looks too short. Please check it.";
+  return problems;
+}
 
 /**
  * What each stage physically DOES, under the booking form. Deliberately not

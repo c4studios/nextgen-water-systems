@@ -76,7 +76,7 @@ export function HeroAsk() {
                   <i aria-hidden="true" />
                   <span>{a.label}</span>
                 </button>
-                <div className="ask-a" id={`ask-a-${a.id}`} {...({ inert: on ? undefined : "" } as Record<string, unknown>)}>
+                <div className="ask-a" id={`ask-a-${a.id}`} inert={!on}>
                   <div className="ask-a-in">
                     <p>{a.answer}</p>
                   </div>
